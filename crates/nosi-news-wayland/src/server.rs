@@ -28,6 +28,10 @@ use wayland_server::protocol::wl_output::{self, WlOutput};
 use wayland_server::protocol::wl_keyboard::{self, KeymapFormat, WlKeyboard};
 use wayland_server::protocol::wl_pointer::{self, WlPointer};
 use wayland_server::protocol::wl_seat::{self, WlSeat};
+use wayland_server::protocol::wl_data_device::{self, WlDataDevice};
+use wayland_server::protocol::wl_data_device_manager::{self, WlDataDeviceManager};
+use wayland_server::protocol::wl_data_offer::{self, WlDataOffer};
+use wayland_server::protocol::wl_data_source::{self, WlDataSource};
 use wayland_server::{Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource, WEnum};
 
 use nosi_l5_surface::SceneGraph;
@@ -38,6 +42,7 @@ pub const SHM_VERSION: u32 = 1;
 pub const WM_BASE_VERSION: u32 = 1;
 pub const OUTPUT_VERSION: u32 = 4;
 pub const SEAT_VERSION: u32 = 7;
+pub const DATA_DEVICE_VERSION: u32 = 3;
 /// Логический размер выхода (экран seat'а); в реальной сессии — из DRM-режима.
 pub const SCREEN_W: i32 = 1920;
 pub const SCREEN_H: i32 = 1080;
@@ -78,6 +83,10 @@ pub struct State {
     frame_cbs: Vec<WlCallback>,
     pointers: Vec<WlPointer>,
     last_surface: Option<WlSurface>,
+    /// Подключённые data-device (для рассылки selection).
+    devices: Vec<WlDataDevice>,
+    /// Текущее содержимое буфера: источник + объявленные MIME-типы.
+    selection: Option<(WlDataSource, Vec<String>)>,
 }
 
 impl State {
@@ -92,6 +101,8 @@ impl State {
             frame_cbs: Vec::new(),
             pointers: Vec::new(),
             last_surface: None,
+            devices: Vec::new(),
+            selection: None,
         }
     }
 
@@ -616,6 +627,178 @@ impl Dispatch<WlPointer, ()> for State {
     }
 }
 
+
+// ---------- wl_data_device_manager: буфер обмена ----------
+
+impl GlobalDispatch<WlDataDeviceManager, ()> for State {
+    fn bind(
+        _state: &mut Self,
+        _handle: &DisplayHandle,
+        _client: &Client,
+        resource: New<WlDataDeviceManager>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<WlDataDeviceManager, ()> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        _resource: &WlDataDeviceManager,
+        request: wl_data_device_manager::Request,
+        _data: &(),
+        dhandle: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_data_device_manager::Request::CreateDataSource { id } => {
+                data_init.init(id, DataSourceData::default());
+            }
+            wl_data_device_manager::Request::GetDataDevice { id, seat: _ } => {
+                let dev = data_init.init(id, ());
+                state.devices.push(dev.clone());
+                // новому устройству сразу отдаём текущее содержимое буфера
+                state.offer_selection_to(&dev, dhandle);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[derive(Default)]
+struct DataSourceData {
+    mimes: Mutex<Vec<String>>,
+}
+
+impl Dispatch<WlDataSource, DataSourceData> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        resource: &WlDataSource,
+        request: wl_data_source::Request,
+        data: &DataSourceData,
+        _dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_data_source::Request::Offer { mime_type } => {
+                data.mimes.lock().unwrap().push(mime_type);
+            }
+            wl_data_source::Request::SetActions { .. } => {}
+            wl_data_source::Request::Destroy => {
+                let is_current = state
+                    .selection
+                    .as_ref()
+                    .map(|(src, _)| src.id() == resource.id())
+                    .unwrap_or(false);
+                if is_current {
+                    state.selection = None;
+                    for dev in &state.devices {
+                        dev.selection(None);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl State {
+    /// Отправить устройству `data_offer` + `selection` по текущему буферу.
+    fn offer_selection_to(&self, dev: &WlDataDevice, dhandle: &DisplayHandle) {
+        let Some((_, mimes)) = self.selection.as_ref() else {
+            dev.selection(None);
+            return;
+        };
+        let mimes = mimes.clone();
+        let Some(client) = dev.client() else { return };
+        if let Ok(offer) = client.create_resource::<WlDataOffer, _, Self>(
+            dhandle,
+            DATA_DEVICE_VERSION,
+            DataOfferData { mimes },
+        ) {
+            dev.data_offer(&offer);
+            dev.selection(Some(&offer));
+        }
+    }
+}
+
+impl Dispatch<WlDataDevice, ()> for State {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        _resource: &WlDataDevice,
+        request: wl_data_device::Request,
+        _data: &(),
+        dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_data_device::Request::SetSelection { source, serial: _ } => {
+                match source {
+                    Some(src) => {
+                        let mimes = src
+                            .data::<DataSourceData>()
+                            .map(|d| d.mimes.lock().unwrap().clone())
+                            .unwrap_or_default();
+                        state.selection = Some((src, mimes));
+                        let devices = state.devices.clone();
+                        for dev in &devices {
+                            state.offer_selection_to(dev, dhandle);
+                        }
+                    }
+                    None => {
+                        state.selection = None;
+                        for dev in &state.devices {
+                            dev.selection(None);
+                        }
+                    }
+                }
+                let _ = client;
+            }
+            wl_data_device::Request::Release => {}
+            _ => {}
+        }
+    }
+}
+
+struct DataOfferData {
+    mimes: Vec<String>,
+}
+
+impl Dispatch<WlDataOffer, DataOfferData> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        _resource: &WlDataOffer,
+        request: wl_data_offer::Request,
+        data: &DataOfferData,
+        _dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_data_offer::Request::Accept { mime_type, .. } => {
+                // запомненный mime проверяем при receive
+                let _ = mime_type;
+                let _ = data;
+            }
+            wl_data_offer::Request::Receive { mime_type, fd } => {
+                let Some((src, mimes)) = state.selection.as_ref() else { return };
+                if !mimes.iter().any(|m| m == &mime_type) {
+                    return;
+                }
+                // просим владельца записать данные прямо в переданный дескриптор
+                src.send(mime_type, fd.as_fd());
+            }
+            wl_data_offer::Request::Destroy | wl_data_offer::Request::Finish => {}
+            _ => {}
+        }
+    }
+}
+
 pub struct Host {
     display: Display<State>,
     pub state: State,
@@ -632,6 +815,7 @@ impl Host {
         handle.create_global::<State, XdgWmBase, ()>(WM_BASE_VERSION, ());
         handle.create_global::<State, WlOutput, ()>(OUTPUT_VERSION, ());
         handle.create_global::<State, WlSeat, ()>(SEAT_VERSION, ());
+        handle.create_global::<State, WlDataDeviceManager, ()>(DATA_DEVICE_VERSION, ());
         Ok(Self {
             display,
             state: State::new(),
