@@ -134,6 +134,7 @@ fn pipe() -> (OwnedFd, OwnedFd) {
 
 /// Крутить очередь, пока условие не выполнится (с дедлайном).
 fn pump_until(
+    conn: &Connection,
     queue: &mut wayland_client::EventQueue<App>,
     app: &mut App,
     secs: u64,
@@ -144,9 +145,12 @@ fn pump_until(
         if ok(app) {
             return true;
         }
-        // неблокирующий опрос: deadline обязан соблюдаться, иначе тест виснет
         if queue.dispatch_pending(app).is_err() {
             return ok(app);
+        }
+        // читаем сокет, но неблокирующе (сокет переведён в non-blocking)
+        if let Some(guard) = conn.prepare_read() {
+            let _ = guard.read();
         }
         std::thread::sleep(Duration::from_millis(2));
     }
@@ -174,6 +178,7 @@ fn clipboard_selection_is_delivered_between_clients() {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
     let (done_tx, done_rx) = std::sync::mpsc::channel::<String>();
     let b = std::thread::spawn(move || {
+        c2.set_nonblocking(true).expect("nonblocking b");
         let conn = Connection::from_socket(c2).expect("conn b");
         let (globals, mut queue) = registry_queue_init::<App>(&conn).expect("registry b");
         let qh = queue.handle();
@@ -184,7 +189,7 @@ fn clipboard_selection_is_delivered_between_clients() {
         queue.roundtrip(&mut app).expect("roundtrip b");
         ready_tx.send(()).unwrap();
 
-        let got = pump_until(&mut queue, &mut app, 5, |a| a.offer.is_some() && a.mime.is_some());
+        let got = pump_until(&conn, &mut queue, &mut app, 5, |a| a.offer.is_some() && a.mime.is_some());
         assert!(got, "B: selection/mime не пришли");
         let offer = app.offer.clone().unwrap();
         let mime = app.mime.clone().unwrap();
@@ -214,16 +219,17 @@ fn clipboard_selection_is_delivered_between_clients() {
                 }
                 Err(_) => break,
             }
-            let _ = pump_until(&mut queue, &mut app, 0, |_| false);
+            let _ = pump_until(&conn, &mut queue, &mut app, 0, |_| false);
         }
         done_tx.send(String::from_utf8_lossy(&data).to_string()).unwrap();
-        let _ = pump_until(&mut queue, &mut app, 2, |a| a.sent_payload);
+        let _ = pump_until(&conn, &mut queue, &mut app, 2, |a| a.sent_payload);
     });
 
     ready_rx.recv_timeout(Duration::from_secs(3)).expect("B не готов");
 
     // --- клиент A: владелец ---
     let owner = std::thread::spawn(move || {
+        c1.set_nonblocking(true).expect("nonblocking a");
         let conn = Connection::from_socket(c1).expect("conn a");
         let (globals, mut queue) = registry_queue_init::<App>(&conn).expect("registry a");
         let qh = queue.handle();
@@ -237,7 +243,7 @@ fn clipboard_selection_is_delivered_between_clients() {
         device.set_selection(Some(&source), 1);
         conn.flush().expect("flush selection");
 
-        let got = pump_until(&mut queue, &mut app, 5, |a| a.sent_payload);
+        let got = pump_until(&conn, &mut queue, &mut app, 5, |a| a.sent_payload);
         assert!(got, "A: запрос send не пришёл");
     });
 
