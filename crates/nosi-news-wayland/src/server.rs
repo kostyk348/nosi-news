@@ -718,12 +718,15 @@ impl State {
             eprintln!("[clip] device has no client");
             return;
         };
+        let mimes_for_events = mimes.clone();
         match client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes }) {
             Ok(offer) => {
-                eprintln!("[clip] offer created {} -> data_offer+selection", offer.id().protocol_id());
-                let r1 = dev.data_offer(&offer);
-                let r2 = dev.selection(Some(&offer));
-                eprintln!("[clip] sent data_offer={r1:?} selection={r2:?}");
+                // сначала перечисляем mime-типы на самом оффере, потом data_offer+selection
+                for m in mimes_for_events {
+                    offer.offer(m);
+                }
+                dev.data_offer(&offer);
+                dev.selection(Some(&offer));
             }
             Err(e) => eprintln!("[clip] create_resource failed: {e:?}"),
         }
