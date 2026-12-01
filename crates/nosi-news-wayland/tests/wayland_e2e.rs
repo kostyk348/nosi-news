@@ -32,7 +32,23 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
 delegate_noop!(App: wl_compositor::WlCompositor);
 delegate_noop!(App: wl_shm::WlShm);
 delegate_noop!(App: wl_shm_pool::WlShmPool);
-delegate_noop!(App: wl_buffer::WlBuffer);
+impl Dispatch<wl_buffer::WlBuffer, ()> for App {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_buffer::WlBuffer,
+        event: wl_buffer::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        // сервер вернул буфер — единственное ожидаемое событие
+        if let wl_buffer::Event::Release = event {
+            RELEASED.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+static RELEASED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 delegate_noop!(App: wl_surface::WlSurface);
 
 fn memfd(size: usize) -> (std::fs::File, OwnedFd) {
@@ -82,7 +98,7 @@ fn wl_shm_commit_becomes_portal_node() {
     let shm = globals.bind::<wl_shm::WlShm, _, _>(&qh, 1..=1, ()).expect("shm");
 
     let surface = compositor.create_surface(&qh, ());
-    let (mut file, dup) = memfd(SIZE);
+    let (file, dup) = memfd(SIZE);
     // заливка: ARGB8888 little-endian → B,G,R,A; пишем чистый синий (R=0,G=0,B=255)
     {
         let mut map = unsafe {
@@ -102,12 +118,15 @@ fn wl_shm_commit_becomes_portal_node() {
     surface.commit();
     conn.flush().expect("flush");
 
-    // клиент ждёт release, чтобы убедиться, что сервер прочитал буфер
+    // клиент ждёт release: сервер прочитал буфер и вернул его нам
     let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && !RELEASED.load(std::sync::atomic::Ordering::SeqCst) {
         queue.blocking_dispatch(&mut app).ok();
-        break; // одного круга достаточно: release придёт первым событием
     }
+    assert!(
+        RELEASED.load(std::sync::atomic::Ordering::SeqCst),
+        "сервер обязан вернуть wl_buffer.release"
+    );
 
     let host = server.join().expect("server thread");
     assert_eq!(host.state.portals.len(), 1, "один Portal-узел на поверхность");
