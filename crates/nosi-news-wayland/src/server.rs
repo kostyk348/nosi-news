@@ -721,11 +721,11 @@ impl State {
         let mimes_for_events = mimes.clone();
         match client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes }) {
             Ok(offer) => {
-                // сначала перечисляем mime-типы на самом оффере, потом data_offer+selection
+                // порядок по протоколу: data_offer объявляет объект, затем его mime, затем selection
+                dev.data_offer(&offer);
                 for m in mimes_for_events {
                     offer.offer(m);
                 }
-                dev.data_offer(&offer);
                 dev.selection(Some(&offer));
             }
             Err(e) => eprintln!("[clip] create_resource failed: {e:?}"),
