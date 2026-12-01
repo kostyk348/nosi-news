@@ -608,6 +608,7 @@ pub struct Host {
     display: Display<State>,
     pub state: State,
     started: std::time::Instant,
+    listener: Option<std::os::unix::net::UnixListener>,
 }
 
 impl Host {
@@ -619,7 +620,43 @@ impl Host {
         handle.create_global::<State, XdgWmBase, ()>(WM_BASE_VERSION, ());
         handle.create_global::<State, WlOutput, ()>(OUTPUT_VERSION, ());
         handle.create_global::<State, WlSeat, ()>(SEAT_VERSION, ());
-        Ok(Self { display, state: State::new(), started: std::time::Instant::now() })
+        Ok(Self {
+            display,
+            state: State::new(),
+            started: std::time::Instant::now(),
+            listener: None,
+        })
+    }
+
+    /// Слушать `WAYLAND_DISPLAY`-сокет (как композитор в реальной сессии).
+    pub fn listen(path: &std::path::Path) -> Result<Self, HostError> {
+        let mut host = Host::new()?;
+        let listener = std::os::unix::net::UnixListener::bind(path)
+            .map_err(|e| HostError::Init(format!("bind {}: {e}", path.display())))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| HostError::Init(e.to_string()))?;
+        host.listener = Some(listener);
+        Ok(host)
+    }
+
+    /// Принять всех ожидающих клиентов (Xwayland подключается сюда).
+    pub fn accept_pending(&mut self) -> usize {
+        let mut n = 0;
+        loop {
+            let Some(listener) = &self.listener else { break };
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    if self.insert_client(stream).is_ok() {
+                        n += 1;
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(_) => break,
+            }
+        }
+        n
     }
 
     pub fn insert_client(&mut self, stream: UnixStream) -> Result<(), HostError> {

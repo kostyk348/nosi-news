@@ -34,3 +34,38 @@ jobs:
             canvas.png
             overview.png
             wm.png
+
+  xwayland-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: deps for Xwayland
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev xwayland x11-utils x11-apps xauth
+      - name: build wayland host
+        run: cargo build -p nosi-news-wayland --example xwayland_host
+      - name: Xwayland talks to our endpoint
+        run: |
+          set -e
+          ./target/debug/examples/xwayland_host /tmp/nosi-wl.sock 25 > host.log 2>&1 &
+          HOST=$!
+          sleep 2
+          export WAYLAND_DISPLAY=/tmp/nosi-wl.sock
+          Xwayland :99 -nolisten tcp -ac -noreset > xwayland.log 2>&1 &
+          sleep 5
+          if ! DISPLAY=:99 xdpyinfo > xdpyinfo.log 2>&1; then
+            echo "--- xwayland.log"; cat xwayland.log
+            echo "--- host.log"; cat host.log
+            exit 1
+          fi
+          grep -q "dimensions" xdpyinfo.log
+          DISPLAY=:99 xeyes -geometry 200x150 > /dev/null 2>&1 &
+          sleep 3
+          wait $HOST || true
+          cat host.log
+          grep -qE "FINAL surfaces=[1-9]" host.log || {
+            echo "Xwayland подключился, но окон в нашей сцене нет"
+            cat xwayland.log
+            exit 1
+          }
