@@ -29,6 +29,7 @@ fn main() {
 
     let deadline = Instant::now() + Duration::from_secs(secs);
     let mut last = (usize::MAX, usize::MAX);
+    let mut last_save = Instant::now();
     while Instant::now() < deadline {
         host.accept_pending();
         let _ = host.dispatch();
@@ -45,6 +46,19 @@ fn main() {
                             println!("saved {}x{} -> {}", surf.w, surf.h, path.display());
                         }
                     }
+                }
+            }
+        }
+        if host.state.portals.len() > 0 && last_save.elapsed() >= Duration::from_millis(500) {
+            last_save = Instant::now();
+            if let Some(node) = host.state.portals.node_ids().first().copied() {
+                if let Some(surf) = host.state.portals.get(node) {
+                    let _ = nosi_news_render::save_rgba_png(
+                        std::path::Path::new("portal-window.png"),
+                        surf.w,
+                        surf.h,
+                        &surf.rgba,
+                    );
                 }
             }
         }
