@@ -41,7 +41,18 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
 }
 
 delegate_noop!(App: WlDataDeviceManager);
-delegate_noop!(App: WlSeat);
+impl Dispatch<WlSeat, ()> for App {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlSeat,
+        _event: wayland_client::protocol::wl_seat::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        // capabilities/name нас не интересуют
+    }
+}
 
 impl Dispatch<WlDataSource, ()> for App {
     fn event(
