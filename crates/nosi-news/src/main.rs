@@ -54,6 +54,14 @@ fn main() {
                 probe();
                 return;
             }
+            "--seat" => {
+                let m = nosi_news_display::SeatMode { width: 0, height: 0 };
+                if let Err(e) = run_seat(m) {
+                    eprintln!("seat: {e}");
+                    std::process::exit(1);
+                }
+                return;
+            }
             "--window" => {
                 #[cfg(feature = "window")]
                 {
@@ -241,4 +249,82 @@ fn measure(scene: &SceneGraph, cam: Camera, label: &str) {
         times[times.len() - 1],
         1000.0 / p(0.5)
     );
+}
+
+/// Реальная сессия: DRM/KMS вывод + evdev ввод. Linux-only (на прочих ОС —
+/// честная ошибка из крейта nosi-news-display).
+fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
+    use nosi_news_display::map::{RawInput, Btn};
+    let mut seat = nosi_news_display::DrmSeat::open(pref)?;
+    // VT: если прав на /dev/tty0 нет — работаем поверх текущей графики
+    let vt = seat.grab_vt().map(|_| ()).map_err(|e| eprintln!("VT не захвачен: {e}"));
+    let _ = vt;
+    let mut input = nosi_news_display::InputHub::open()?;
+    println!(
+        "seat: {} | устройств ввода: {} | Esc — выход",
+        seat.mode_str(),
+        input.device_count()
+    );
+
+    let mut scene = demo_scene();
+    let mut cam = Camera::default();
+    let mut wm = Wm::new();
+    let mut cx = (seat.width / 2) as i32;
+    let mut cy = (seat.height / 2) as i32;
+    let mut left = false;
+    let t0 = std::time::Instant::now();
+
+    loop {
+        for ev in input.poll() {
+            match ev {
+                RawInput::Rel(r) => {
+                    cx = (cx + r.dx).clamp(0, seat.width as i32 - 1);
+                    cy = (cy + r.dy).clamp(0, seat.height as i32 - 1);
+                }
+                RawInput::Btn { btn: Btn::Left, down: true } => {
+                    wm.pointer_down(&scene, &cam, cx, cy);
+                    left = true;
+                }
+                RawInput::Btn { btn: Btn::Left, down: false } => {
+                    let _ = wm.pointer_up(&mut scene);
+                    left = false;
+                }
+                RawInput::Btn { btn: Btn::WheelUp, .. } => {
+                    let _ = wm.wheel(&mut cam, cx, cy, 1.0);
+                }
+                RawInput::Btn { btn: Btn::WheelDown, .. } => {
+                    let _ = wm.wheel(&mut cam, cx, cy, -1.0);
+                }
+                RawInput::Key { code: 1, down: true } => return Ok(()), // KEY_ESC
+                RawInput::Key { code: 102, down: true } => cam = Camera::default(), // KEY_HOME
+                _ => {}
+            }
+        }
+        if left {
+            let now = t0.elapsed().as_millis() as u64;
+            let _ = wm.pointer_move(&mut scene, &mut cam, cx, cy, now);
+        }
+
+        let mut f = Frame::new(seat.width, seat.height);
+        let hud = Hud {
+            title: "NOSI NEWS DESKTOP",
+            node: "NODE 3475F98BD59FCFC",
+            peers: 3,
+            channel: "SEAT",
+            status: "DRM/KMS",
+        };
+        draw_desktop_chrome(&mut f, &hud);
+        let order = wm.render_order(&scene);
+        let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
+        draw_minimap(&mut f, &scene, &cam);
+        f.cursor(cx, cy);
+
+        // RGBA -> XRGB8888 (alpha 0xFF игнорируется KMS, но поле должно быть заполнено)
+        let mut xrgb = Vec::with_capacity(f.rgba.len());
+        for px in f.rgba.chunks_exact(4) {
+            xrgb.extend_from_slice(&[px[2], px[1], px[0], 0xFF]);
+        }
+        seat.present(&xrgb)?;
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    }
 }

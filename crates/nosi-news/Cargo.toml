@@ -9,6 +9,7 @@ description = "NeWS desktop demo binary: renders the N-OSI infinite canvas to PN
 nosi-l5-surface = { path = "../nosi-l5-surface" }
 nosi-news-core = { path = "../nosi-news-core" }
 nosi-news-render = { path = "../nosi-news-render" }
+nosi-news-display = { path = "../nosi-news-display" }
 minifb = { version = "0.25", optional = true }
 
 [features]

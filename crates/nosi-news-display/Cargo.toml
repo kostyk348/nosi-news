@@ -1,0 +1,13 @@
+[package]
+name = "nosi-news-display"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Seat для NeWS-десктопа: DRM/KMS вывод, evdev ввод, VT (Linux); заглушка на прочих ОС"
+
+[dependencies]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+drm = "0.11"
+evdev = "0.12"
+libc = "0.2"

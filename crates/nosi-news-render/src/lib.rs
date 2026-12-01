@@ -55,6 +55,13 @@ impl Frame {
         }
     }
 
+    /// Курсор-перекрестие (для seat/окна: понятно, где указатель).
+    pub fn cursor(&mut self, x: i32, y: i32) {
+        self.rect(x - 6, y, 13, 1, [0xff, 0xff, 0xff]);
+        self.rect(x, y - 6, 1, 13, [0xff, 0xff, 0xff]);
+        self.rect(x - 1, y - 1, 3, 3, ACC);
+    }
+
     /// Прямоугольник с рамкой (окно/карточка).
     fn card(&mut self, x: i32, y: i32, w: i32, h: i32) {
         self.rect(x, y, w, h, CARD);
