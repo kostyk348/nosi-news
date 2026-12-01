@@ -11,6 +11,8 @@
 
 use nosi_l5_surface::SceneGraph;
 
+pub mod wm;
+
 /// Порог полного рендера (zoom выше — текст и рамки).
 pub const LOD_FULL_MIN: f64 = 0.50;
 /// Порог компактного рендера (заголовок + индикатор).

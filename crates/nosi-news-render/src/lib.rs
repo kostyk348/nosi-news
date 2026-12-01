@@ -123,13 +123,37 @@ pub struct Hud<'a> {
     pub status: &'a str,
 }
 
+/// Порядок по умолчанию: как в сцене (для клиента без WM).
+pub fn default_order(scene: &SceneGraph) -> Vec<usize> {
+    (0..scene.ids.len()).collect()
+}
+
 /// Отрисовка сцены через камеру с семантическим LOD и отсечением.
 /// Возвращает (отрисовано, всего узлов).
 pub fn render_scene(f: &mut Frame, scene: &SceneGraph, cam: &Camera) -> (usize, usize) {
+    let order = default_order(scene);
+    render_scene_ordered(f, scene, cam, &order, None)
+}
+
+/// Отрисовка с учётом z-порядка WM и фокуса (акцентная рамка у активного окна).
+pub fn render_scene_ordered(
+    f: &mut Frame,
+    scene: &SceneGraph,
+    cam: &Camera,
+    order: &[usize],
+    focused: Option<u32>,
+) -> (usize, usize) {
+    // видимые — из отсечения; порядок — по WM (нижние раньше), остальные как в сцене
     let vis = nosi_news_core::visible_nodes(scene, cam, f.w, f.h);
+    let mut draw_list: Vec<usize> = order.iter().copied().filter(|i| vis.contains(i)).collect();
+    for i in &vis {
+        if !draw_list.contains(i) {
+            draw_list.push(*i);
+        }
+    }
     let lod = cam.lod();
     let mut drawn = 0;
-    for &i in &vis {
+    for &i in &draw_list {
         let (wx, wy, ww, _wh) = card_rect(scene, i);
         let (sx, sy) = cam.world_to_screen(wx, wy);
         let sw = ((ww as f64) * cam.zoom).round().max(8.0) as i32;
@@ -139,6 +163,7 @@ pub fn render_scene(f: &mut Frame, scene: &SceneGraph, cam: &Camera) -> (usize, 
         } else {
             MUT
         };
+        let is_focused = focused == Some(scene.ids[i]);
         match lod {
             Lod::Full => {
                 f.card(sx, sy, sw, sh);
@@ -162,6 +187,13 @@ pub fn render_scene(f: &mut Frame, scene: &SceneGraph, cam: &Camera) -> (usize, 
                 };
                 f.rect(sx, sy, sw.max(side), side, color);
             }
+        }
+        // фокусное кольцо — только в полноценном LOD (иначе каша на обзоре)
+        if is_focused && lod == Lod::Full {
+            f.rect(sx - 1, sy - 1, sw + 2, 1, ACC);
+            f.rect(sx - 1, sy + sh, sw + 2, 1, ACC);
+            f.rect(sx - 1, sy, 1, sh, ACC);
+            f.rect(sx + sw, sy, 1, sh, ACC);
         }
         drawn += 1;
     }

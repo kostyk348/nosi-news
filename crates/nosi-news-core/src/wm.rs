@@ -1,0 +1,288 @@
+//! Оконный менеджер (M3): фокус, z-order, drag с троттлингом дельт, камера.
+//!
+//! Вся логика — детерминированная функция состояния: вход (события, часы) →
+//! действия (дельта сцены для сети / движение камеры). Рендер и сеть не знают
+//! ничего о внутренностях WM; тесты гоняют его headless с явными часами.
+
+use crate::{card_rect, hit_test, Camera};
+use nosi_l5_surface::SceneGraph;
+
+/// Действие, которое WM отдаёт наружу.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    /// Дельта сцены к отправке пирам (22 Б для позиции) — накоплена троттлингом.
+    SendDelta(Vec<u8>),
+    /// Переместить камеру (панорамирование фона), в пикселях экрана.
+    CameraPan { dx: f64, dy: f64 },
+    /// Приблизить/отдалить (колесо): factor > 1 — ближе.
+    CameraZoom { sx: i32, sy: i32, factor: f64 },
+}
+
+/// Состояние перетаскивания/панорамирования фона.
+#[derive(Debug, Clone, Copy)]
+enum Grab {
+    /// Тянем окно: захват запомнил смещение мировой точки от левого верхнего угла.
+    Window { id: u32, dx: i64, dy: i64 },
+    /// Тянем пустой холст (панорама камеры).
+    Background { last_sx: i32, last_sy: i32 },
+}
+
+/// Троттлинг координатных дельт: локальный рендер каждый кадр, в сеть — ≤ 25 Гц.
+#[derive(Debug, Default)]
+pub struct DeltaAgg {
+    pending: Option<(u32, i64, i64)>,
+    last_ms: u64,
+    /// Минимальный интервал между отправками, мс (≈25 Гц).
+    pub min_interval_ms: u64,
+}
+
+impl DeltaAgg {
+    pub fn new(min_interval_ms: u64) -> Self {
+        Self { pending: None, last_ms: 0, min_interval_ms }
+    }
+
+    /// Копит позицию; возвращает дельту, когда истёк интервал (или None).
+    fn push(&mut self, id: u32, x: i64, y: i64, now_ms: u64) -> Option<(u32, i64, i64)> {
+        self.pending = Some((id, x, y));
+        if now_ms.saturating_sub(self.last_ms) >= self.min_interval_ms {
+            self.last_ms = now_ms;
+            self.pending.take()
+        } else {
+            None
+        }
+    }
+
+    /// Финальная фиксация (отпустили кнопку) — отдаём последнюю позицию сразу.
+    fn flush(&mut self) -> Option<(u32, i64, i64)> {
+        self.pending.take()
+    }
+}
+
+/// Оконный менеджер: z-порядок сверху-вниз хранится как порядок вставки `z`.
+#[derive(Debug, Default)]
+pub struct Wm {
+    /// id окон в порядке «нижний → верхний».
+    pub z: Vec<u32>,
+    pub focused: Option<u32>,
+    grab: Option<Grab>,
+    pub agg: DeltaAgg,
+}
+
+impl Wm {
+    pub fn new() -> Self {
+        Self { z: Vec::new(), focused: None, grab: None, agg: DeltaAgg::new(40) }
+    }
+
+    /// Поднять окно наверх z-порядка.
+    pub fn raise(&mut self, id: u32) {
+        self.z.retain(|z| *z != id);
+        self.z.push(id);
+    }
+
+    /// Порядок отрисовки: сначала все, кто не в `z` (по порядку сцены),
+    /// затем `z` снизу вверх — последний нарисованный = верхний.
+    pub fn render_order(&self, scene: &SceneGraph) -> Vec<usize> {
+        let in_z: Vec<usize> = self
+            .z
+            .iter()
+            .filter_map(|id| scene.ids.iter().position(|n| n == id))
+            .collect();
+        let mut out: Vec<usize> = (0..scene.ids.len()).filter(|i| !in_z.contains(i)).collect();
+        out.extend(in_z);
+        out
+    }
+
+    /// Нажатие: окно — захват и фокус; пустое место — панорама фона.
+    pub fn pointer_down(&mut self, scene: &SceneGraph, cam: &Camera, sx: i32, sy: i32) {
+        if let Some(idx) = hit_test(scene, cam, sx, sy) {
+            let id = scene.ids[idx];
+            self.raise(id);
+            self.focused = Some(id);
+            let (wx, wy) = cam.screen_to_world(sx, sy);
+            let (nx, ny, _, _) = card_rect(scene, idx);
+            self.grab = Some(Grab::Window { id, dx: wx - nx, dy: wy - ny });
+        } else {
+            self.focused = None;
+            self.grab = Some(Grab::Background { last_sx: sx, last_sy: sy });
+        }
+    }
+
+    /// Движение: тянем окно (локально двигаем сцену сразу; дельта — по троттлингу)
+    /// или панорамируем камеру.
+    pub fn pointer_move(
+        &mut self,
+        scene: &mut SceneGraph,
+        cam: &mut Camera,
+        sx: i32,
+        sy: i32,
+        now_ms: u64,
+    ) -> Vec<Action> {
+        let mut out = Vec::new();
+        match self.grab {
+            Some(Grab::Window { id, dx, dy }) => {
+                let (wx, wy) = cam.screen_to_world(sx, sy);
+                let (nx, ny) = (wx - dx, wy - dy);
+                if scene.set_pos(id, nx, ny).is_some() {
+                    if let Some((id, x, y)) = self.agg.push(id, nx, ny, now_ms) {
+                        if let Some(d) = scene.set_pos(id, x, y) {
+                            out.push(Action::SendDelta(d));
+                        } else {
+                            // позиция уже выставлена — строим дельту ещё раз без изменения
+                            if let Some(d2) = scene.set_pos(id, x, y) {
+                                out.push(Action::SendDelta(d2));
+                            }
+                        }
+                    }
+                }
+            }
+            Some(Grab::Background { last_sx, last_sy }) => {
+                let (dx, dy) = ((sx - last_sx) as f64, (sy - last_sy) as f64);
+                if dx != 0.0 || dy != 0.0 {
+                    cam.pan(dx, dy);
+                    out.push(Action::CameraPan { dx, dy });
+                }
+                self.grab = Some(Grab::Background { last_sx: sx, last_sy: sy });
+            }
+            None => {}
+        }
+        out
+    }
+
+    /// Отпускание: финальная фиксация позиции — дельта уходит ВСЕГДА,
+    /// даже если троттлинг уже отправил промежуточную (сеть обязана увидеть финал).
+    pub fn pointer_up(&mut self, scene: &mut SceneGraph) -> Vec<Action> {
+        let mut out = Vec::new();
+        if let Some(Grab::Window { id, .. }) = self.grab {
+            self.agg.flush(); // промежуточный pending не нужен — отдадим актуальный
+            if let Some(i) = scene.index_of(id) {
+                let (x, y) = (scene.x[i], scene.y[i]);
+                if let Some(d) = scene.set_pos(id, x, y) {
+                    out.push(Action::SendDelta(d));
+                }
+            }
+        }
+        self.grab = None;
+        out
+    }
+
+    /// Колесо мыши: зум вокруг курсора (камера — локально, сеть не участвует).
+    pub fn wheel(&mut self, cam: &mut Camera, sx: i32, sy: i32, notches: f64) -> Vec<Action> {
+        let factor = 1.15f64.powf(notches);
+        cam.zoom_at(sx, sy, factor);
+        vec![Action::CameraZoom { sx, sy, factor }]
+    }
+
+    pub fn is_grabbing_window(&self) -> bool {
+        matches!(self.grab, Some(Grab::Window { .. }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nosi_l5_surface::SceneGraph;
+
+    fn scene() -> SceneGraph {
+        let mut s = SceneGraph::new();
+        s.add(1, 20, 60, "PUMP 1  RUNNING"); // ~ 15 симв * 6 + 18 = 108 шир, 22 выс
+        s.add(2, 20, 94, "PRESSURE 4.6 BAR");
+        s.add(9, 420, 60, "NODE 3 ONLINE");
+        s
+    }
+
+    /// Утилита: применить дельту к сцене-клону (как приёмник) и вернуть позицию.
+    fn pos_of(s: &SceneGraph, id: u32) -> (i64, i64) {
+        let i = s.index_of(id).unwrap();
+        (s.x[i], s.y[i])
+    }
+
+    #[test]
+    fn drag_moves_window_and_flushes_final_delta() {
+        let mut s = scene();
+        let mut cam = Camera::default();
+        let mut wm = Wm::new();
+        // хватаем за центр карточки 1: мир (40,70) → экран при zoom 1
+        wm.pointer_down(&s, &cam, 40, 70);
+        assert_eq!(wm.focused, Some(1));
+        assert!(wm.is_grabbing_window());
+        // тащим на +120,+70 пикселей
+        let acts = wm.pointer_move(&mut s, &mut cam, 160, 140, 100);
+        // прошло 100 мс > 40 — дельта ушла сразу
+        assert!(!acts.is_empty());
+        let mut receiver = scene();
+        for a in &acts {
+            if let Action::SendDelta(d) = a {
+                receiver.apply_delta(d).unwrap();
+            }
+        }
+        assert_eq!(pos_of(&s, 1), (140, 130), "локальная сцена подвинулась");
+        assert_eq!(pos_of(&receiver, 1), (140, 130), "дельта доехала до приёмника");
+        // отпускаем — финальная фиксация
+        let up = wm.pointer_up(&mut s);
+        assert!(up.iter().any(|a| matches!(a, Action::SendDelta(_))));
+    }
+
+    #[test]
+    fn delta_throttle_is_25hz_and_final_flush_wins() {
+        let mut s = scene();
+        let mut cam = Camera::default();
+        let mut wm = Wm::new();
+        wm.pointer_down(&s, &cam, 40, 70);
+        // 200 кадров по 10 мс (как 100 Гц локального рендера)
+        let mut sent = 0;
+        for frame in 1..=200u64 {
+            let acts = wm.pointer_move(&mut s, &mut cam, 40 + frame as i32, 70, frame * 10);
+            sent += acts.iter().filter(|a| matches!(a, Action::SendDelta(_))).count();
+        }
+        // 2000 мс / 40 мс = 50 ожидаемых отправок (допуск ±2)
+        assert!((48..=52).contains(&sent), "троттлинг: {sent} за 2 с");
+        // финальная позиция всё равно уходит на отпускании
+        let up = wm.pointer_up(&mut s);
+        let mut last = None;
+        for a in &up {
+            if let Action::SendDelta(d) = a {
+                last = Some(d.clone());
+            }
+        }
+        let mut r = scene();
+        r.apply_delta(&last.expect("финальная дельта обязана уйти")).unwrap();
+        assert_eq!(pos_of(&r, 1), pos_of(&s, 1));
+    }
+
+    #[test]
+    fn click_raises_and_focus_ring_target() {
+        let mut s = scene();
+        // перекрытие: узел C поверх A в точке (70,70)
+        s.add(77, 30, 62, "ON TOP");
+        let cam = Camera::default();
+        let mut wm = Wm::new();
+        wm.pointer_down(&s, &cam, 70, 72);
+        assert_eq!(wm.focused, Some(77), "верхний перекрывающий узел");
+        wm.pointer_up(&mut s);
+        // клик по окну 2 (y=94..116, вне перекрытия) — фокус на нём, он поднят
+        wm.pointer_down(&s, &cam, 40, 100);
+        assert_eq!(wm.focused, Some(2));
+        assert_eq!(wm.z.last(), Some(&2));
+        let order = wm.render_order(&s);
+        let w2_pos = order.iter().position(|i| s.ids[*i] == 2).unwrap();
+        let on_top_pos = order.iter().position(|i| s.ids[*i] == 77).unwrap();
+        assert!(w2_pos > on_top_pos, "после raise окно 2 рисуется поверх");
+    }
+
+    #[test]
+    fn background_drag_pans_camera_and_wheel_zooms_at_cursor() {
+        let mut scene = scene();
+        let mut cam = Camera::default();
+        let mut wm = Wm::new();
+        // пустое место — панорама
+        wm.pointer_down(&scene, &cam, 600, 300);
+        let acts = wm.pointer_move(&mut scene, &mut cam, 560, 300, 10);
+        assert!(acts.iter().any(|a| matches!(a, Action::CameraPan { dx, .. } if *dx == -40.0)));
+        assert!(cam.offset_x > 0.0, "мир сдвинулся вправо");
+        let (wx, wy) = cam.screen_to_world(300, 200);
+        wm.wheel(&mut cam, 300, 200, 1.0);
+        let (wx2, wy2) = cam.screen_to_world(300, 200);
+        assert_eq!((wx, wy), (wx2, wy2), "зум держит точку под курсором");
+        assert!(cam.zoom > 1.0);
+    }
+}

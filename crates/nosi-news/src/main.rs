@@ -1,14 +1,18 @@
-//! Демо NeWS-десктопа N-OSI: бесконечный холст, камера, LOD, PNG-экспорт.
+//! Демо NeWS-десктопа N-OSI: бесконечный холст, камера, LOD, WM, PNG-экспорт.
 //!
-//!   cargo run -p nosi-news -- --out news-desktop.png
-//!   cargo run -p nosi-news -- --out news-overview.png --zoom 0.12 --pan 0 -80
+//!   cargo run -p nosi-news -- --out canvas.png
+//!   cargo run -p nosi-news -- --out overview.png --zoom 0.12 --pan -20 -40
+//!   cargo run -p nosi-news -- --out wm.png --wm-demo
 //!
-//! Сцена — то, что узел N-OSI отдаёт L5-дельтами; камера, отсечение и LOD —
-//! локальная работа клиента (сеть не участвует в навигации).
+//! Сцена — то, что узел N-OSI отдаёт L5-дельтами; камера, отсечение, LOD и WM —
+//! локальная работа клиента (сеть участвует только когда WM отдаёт дельту).
 
 use nosi_l5_surface::SceneGraph;
+use nosi_news_core::wm::{Action, Wm};
 use nosi_news_core::Camera;
-use nosi_news_render::{assert_png, draw_desktop_chrome, draw_minimap, render_scene, Frame, Hud};
+use nosi_news_render::{
+    assert_png, draw_desktop_chrome, draw_minimap, render_scene_ordered, Frame, Hud,
+};
 
 fn demo_scene() -> SceneGraph {
     let mut s = SceneGraph::new();
@@ -35,6 +39,7 @@ fn main() {
     let mut out = std::path::PathBuf::from("news-desktop.png");
     let mut zoom = 1.0f64;
     let mut pan = (0.0f64, 0.0f64);
+    let mut wm_demo = false;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -44,6 +49,19 @@ fn main() {
                 pan.0 = it.next().expect("--pan x").parse().expect("pan x");
                 pan.1 = it.next().expect("--pan y").parse().expect("pan y");
             }
+            "--wm-demo" => wm_demo = true,
+            "--window" => {
+                #[cfg(feature = "window")]
+                {
+                    run_window(demo_scene());
+                    return;
+                }
+                #[cfg(not(feature = "window"))]
+                {
+                    eprintln!("эта сборка без feature `window` (cargo run -p nosi-news --features window -- --window)");
+                    std::process::exit(2);
+                }
+            }
             other => {
                 eprintln!("неизвестный аргумент {other}");
                 std::process::exit(2);
@@ -51,8 +69,38 @@ fn main() {
         }
     }
 
-    let scene = demo_scene();
-    let cam = Camera::new(pan.0, pan.1, zoom);
+    let mut scene = demo_scene();
+    let mut cam = Camera::new(pan.0, pan.1, zoom);
+    let mut wm = Wm::new();
+    let mut deltas_sent = 0usize;
+
+    if wm_demo {
+        // Так реальный ввод превращается в действия WM: клик по окну давления,
+        // перетаскивание на новую позицию, отпускание (финальная дельта).
+        // Часы идут по 16 мс (60 Гц локального рендера).
+        wm.pointer_down(&scene, &cam, 40, 100);
+        let mut t = 0u64;
+        for (i, (sx, sy)) in [(60, 110), (120, 130), (190, 160), (260, 190)]
+            .iter()
+            .enumerate()
+        {
+            t += 16;
+            for a in wm.pointer_move(&mut scene, &mut cam, *sx, *sy, t) {
+                if matches!(a, Action::SendDelta(_)) {
+                    deltas_sent += 1;
+                }
+            }
+            let _ = i;
+        }
+        for a in wm.pointer_up(&mut scene) {
+            if matches!(a, Action::SendDelta(_)) {
+                deltas_sent += 1;
+            }
+        }
+        // ещё колесо: приближаем на 2 щелчка вокруг центра области
+        wm.wheel(&mut cam, 300, 150, 2.0);
+    }
+
     let mut f = Frame::new(640, 400);
     let hud = Hud {
         title: "NOSI NEWS DESKTOP",
@@ -62,16 +110,73 @@ fn main() {
         status: "CAPABILITIES OK",
     };
     draw_desktop_chrome(&mut f, &hud);
-    let (drawn, total) = render_scene(&mut f, &scene, &cam);
+    let order = wm.render_order(&scene);
+    let (drawn, total) = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
     draw_minimap(&mut f, &scene, &cam);
     f.save_png(&out).expect("PNG записан");
     assert_png(&out);
 
     println!(
-        "кадр {}x{} @ zoom {:.2}: видно {drawn} из {total} узлов → {}",
-        f.w,
-        f.h,
-        cam.zoom,
-        out.display()
+        "кадр {}x{} @ zoom {:.2}: видно {drawn} из {total} узлов, фокус {:?}, дельт к сети: {deltas_sent} → {}",
+        f.w, f.h, cam.zoom, wm.focused, out.display()
     );
+}
+
+/// Живое окно 60 fps: камера мышью, перетаскивание окон, зум колесом.
+#[cfg(feature = "window")]
+fn run_window(mut scene: SceneGraph) {
+    use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
+    let mut cam = Camera::default();
+    let mut wm = Wm::new();
+    let (mut w, mut h) = (960usize, 600usize);
+    let mut win = Window::new("N-OSI · NeWS desktop", w, h, WindowOptions { resize: true, ..Default::default() })
+        .expect("окно: нужен дисплей");
+    // ~60 Гц: ограничение частоты цикла
+    win.limit_update_rate(Some(std::time::Duration::from_micros(16_600)));
+    let mut last_left = false;
+    let t0 = std::time::Instant::now();
+    while win.is_open() && !win.is_key_down(Key::Escape) {
+        let (nw, nh) = win.get_size();
+        w = nw.max(320);
+        h = nh.max(200);
+        let now = t0.elapsed().as_millis() as u64;
+        if let Some((mx, my)) = win.get_mouse_pos(MouseMode::Discard) {
+            let (sx, sy) = (mx as i32, my as i32);
+            let left = win.get_mouse_down(MouseButton::Left);
+            if left && !last_left {
+                wm.pointer_down(&scene, &cam, sx, sy);
+            }
+            if left && last_left {
+                let _ = wm.pointer_move(&mut scene, &mut cam, sx, sy, now);
+            }
+            if !left && last_left {
+                let _ = wm.pointer_up(&mut scene);
+            }
+            last_left = left;
+            if let Some((_, dy)) = win.get_scroll_wheel() {
+                let _ = wm.wheel(&mut cam, sx, sy, dy as f64);
+            }
+        }
+        if win.is_key_pressed(Key::Home, KeyRepeat::No) {
+            cam = Camera::default();
+        }
+        let mut f = Frame::new(w as u32, h as u32);
+        let hud = Hud {
+            title: "NOSI NEWS DESKTOP",
+            node: "NODE 3475F98BD59FCFC",
+            peers: 3,
+            channel: "ETH",
+            status: "CAPABILITIES OK",
+        };
+        draw_desktop_chrome(&mut f, &hud);
+        let order = wm.render_order(&scene);
+        let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
+        draw_minimap(&mut f, &scene, &cam);
+        let mut buf = vec![0u32; w * h];
+        for (i, px) in buf.iter_mut().enumerate() {
+            let o = i * 4;
+            *px = ((f.rgba[o] as u32) << 16) | ((f.rgba[o + 1] as u32) << 8) | (f.rgba[o + 2] as u32);
+        }
+        win.update_with_buffer(&buf, w, h).expect("кадр");
+    }
 }
