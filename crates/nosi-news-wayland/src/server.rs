@@ -771,6 +771,17 @@ struct DataOfferData {
     mimes: Vec<String>,
 }
 
+fn request_name(r: &wl_data_offer::Request) -> &'static str {
+    match r {
+        wl_data_offer::Request::Accept { .. } => "accept",
+        wl_data_offer::Request::Receive { .. } => "receive",
+        wl_data_offer::Request::Destroy => "destroy",
+        wl_data_offer::Request::Finish => "finish",
+        wl_data_offer::Request::SetActions { .. } => "set_actions",
+        _ => "other",
+    }
+}
+
 impl Dispatch<WlDataOffer, DataOfferData> for State {
     fn request(
         state: &mut Self,
@@ -781,6 +792,7 @@ impl Dispatch<WlDataOffer, DataOfferData> for State {
         _dhandle: &DisplayHandle,
         _data_init: &mut DataInit<'_, Self>,
     ) {
+        eprintln!("[clip] offer request: {:?}", request_name(&request));
         match request {
             wl_data_offer::Request::Accept { mime_type, .. } => {
                 // запомненный mime проверяем при receive
