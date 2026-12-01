@@ -738,12 +738,14 @@ impl Dispatch<WlDataDevice, ()> for State {
     ) {
         match request {
             wl_data_device::Request::SetSelection { source, serial: _ } => {
+                eprintln!("[clip] set_selection source={}", source.is_some());
                 match source {
                     Some(src) => {
                         let mimes = src
                             .data::<DataSourceData>()
                             .map(|d| d.mimes.lock().unwrap().clone())
                             .unwrap_or_default();
+                        eprintln!("[clip] set_selection: mimes={mimes:?}");
                         state.selection = Some((src, mimes));
                         let devices = state.devices.clone();
                         for dev in &devices {
@@ -786,12 +788,14 @@ impl Dispatch<WlDataOffer, DataOfferData> for State {
                 let _ = data;
             }
             wl_data_offer::Request::Receive { mime_type, fd } => {
+                eprintln!("[clip] receive mime={mime_type} sel={}", state.selection.is_some());
                 let Some((src, mimes)) = state.selection.as_ref() else { return };
                 if !mimes.iter().any(|m| m == &mime_type) {
                     return;
                 }
                 // просим владельца записать данные прямо в переданный дескриптор
-                src.send(mime_type, fd.as_fd());
+                let r = src.send(mime_type, fd.as_fd());
+                eprintln!("[clip] forwarded to source: {r:?}");
             }
             wl_data_offer::Request::Destroy | wl_data_offer::Request::Finish => {}
             _ => {}
