@@ -50,6 +50,10 @@ fn main() {
                 pan.1 = it.next().expect("--pan y").parse().expect("pan y");
             }
             "--wm-demo" => wm_demo = true,
+            "--probe" => {
+                probe();
+                return;
+            }
             "--window" => {
                 #[cfg(feature = "window")]
                 {
@@ -179,4 +183,62 @@ fn run_window(mut scene: SceneGraph) {
         }
         win.update_with_buffer(&buf, w, h).expect("кадр");
     }
+}
+
+/// Замер горячего пути: отсечение + LOD + растеризация в 1920x1080.
+/// Печатает p50/p95/max кадра — числа для решения «хватает ли CPU вместо GPU».
+fn probe() {
+    let mut scene = SceneGraph::new();
+    // 1000 узлов сеткой 40x25 по 200x120 мира, «окно» каждого — карточка
+    let mut id = 1u32;
+    for gy in 0..25i64 {
+        for gx in 0..40i64 {
+            scene.add(id, gx * 220 + 20, gy * 140 + 40, "TELEMETRY NODE ONLINE");
+            if id % 7 == 0 {
+                scene.binding[(id - 1) as usize] = id;
+            }
+            id += 1;
+        }
+    }
+    measure(&scene, Camera::new(0.0, 0.0, 1.0), "полный LOD");
+    measure(&scene, Camera::new(0.0, 0.0, 0.2), "обзор: все узлы в кадре");
+    measure(&scene, Camera::new(0.0, 0.0, 0.1), "LOD Badge");
+}
+
+fn measure(scene: &SceneGraph, cam: Camera, label: &str) {
+    let (w, h) = (1920u32, 1080u32);
+    let mut f = Frame::new(w, h);
+    let frames = 240;
+    let mut times = Vec::with_capacity(frames);
+    let (mut drawn, mut total) = (0usize, 0usize);
+    for _ in 0..frames {
+        let t = std::time::Instant::now();
+        draw_desktop_chrome(&mut f, &Hud {
+            title: "PROBE",
+            node: "NODE",
+            peers: 3,
+            channel: "UDP",
+            status: "OK",
+        });
+        let r = render_scene_ordered(
+            &mut f,
+            scene,
+            &cam,
+            &(0..scene.ids.len()).collect::<Vec<_>>(),
+            None,
+        );
+        drawn = r.0;
+        total = r.1;
+        draw_minimap(&mut f, scene, &cam);
+        times.push(t.elapsed().as_secs_f64() * 1000.0);
+    }
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let p = |q: f64| times[(q * (times.len() - 1) as f64) as usize];
+    println!(
+        "probe {label}: видно {drawn}/{total}, p50 {:.2} мс, p95 {:.2} мс, max {:.2} мс, ≈{:.0} fps",
+        p(0.5),
+        p(0.95),
+        times[times.len() - 1],
+        1000.0 / p(0.5)
+    );
 }

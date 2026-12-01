@@ -12,13 +12,24 @@
 
 </div>
 
+## Замена X11/Wayland
+
+Что уже закрыто, чего не хватает и в каком порядке это делается — документ
+[`docs/X11-WAYLAND-REPLACEMENT.md`](docs/X11-WAYLAND-REPLACEMENT.md): матрица паритета
+по 25 возможностям, названные конфликты (пиксельный стриминг ↔ чужие приложения,
+детерминизм ↔ GPU), фазы P0–P6 с критериями приёмки.
+
+Замер софт-рендера (один поток, 1920×1080): p50 **1.07 мс** при 72 видимых узлах,
+**2.17 мс** при всех 1000 узлах в кадре — 60 Гц с запасом ×15.
+
 ## Структура (по ТЗ)
 
 | Крейт | Что внутри |
 |---|---|
 | `nosi-news-core` | мир i64, камера (pan/zoom_at), хит-тест, frustum culling, семантический LOD |
 | `nosi-news-render` | софтверный RGBA-рендер: карточки, HUD, миникарта, PNG (5×7 шрифт) |
-| `nosi-news` | демо-бинарь: сцена → кадр (`--out`, `--zoom`, `--pan`) |
+| `nosi-news-proto` | клиентский протокол приложений: окна, ввод, владение узлами (fail-closed) |
+| `nosi-news` | демо-бинарь: сцена → кадр (`--out`, `--zoom`, `--pan`, `--wm-demo`, `--probe`) |
 | `nosi-l5-surface` (vendored) | SoA `SceneGraph` из стека n-osi; здесь координаты расширены до i64 |
 
 ## Что это
@@ -39,6 +50,7 @@
 ```bash
 cargo test                        # 19 тестов: камера, culling, LOD, хит-тест, WM, рендер, шрифт
 cargo run -p nosi-news --features window -- --window   # живое окно 60 fps
+cargo run --release -p nosi-news -- --probe            # замер: p50/p95 кадра 1920x1080
 cargo run -p nosi-news -- --out canvas.png                            # полный рендер (zoom 1.0)
 cargo run -p nosi-news -- --out overview.png --zoom 0.12 --pan -20 -40  # обзор: LOD-плашки + миникарта
 ```

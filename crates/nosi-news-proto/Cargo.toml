@@ -1,0 +1,9 @@
+[package]
+name = "nosi-news-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Клиентский протокол L5: приложение <-> композитор (окна, ввод, права на узлы)"
+
+[dependencies]
+nosi-l5-surface = { path = "../nosi-l5-surface" }

@@ -4,6 +4,7 @@ members = [
     "crates/nosi-l5-surface",
     "crates/nosi-news-core",
     "crates/nosi-news-render",
+    "crates/nosi-news-proto",
     "crates/nosi-news",
 ]
 

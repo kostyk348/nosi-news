@@ -377,6 +377,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nosi-news-proto"
+version = "0.2.0"
+dependencies = [
+ "nosi-l5-surface",
+]
+
+[[package]]
 name = "nosi-news-render"
 version = "0.2.0"
 dependencies = [
