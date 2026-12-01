@@ -721,8 +721,9 @@ impl State {
         match client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes }) {
             Ok(offer) => {
                 eprintln!("[clip] offer created {} -> data_offer+selection", offer.id().protocol_id());
-                dev.data_offer(&offer);
-                dev.selection(Some(&offer));
+                let r1 = dev.data_offer(&offer);
+                let r2 = dev.selection(Some(&offer));
+                eprintln!("[clip] sent data_offer={r1:?} selection={r2:?}");
             }
             Err(e) => eprintln!("[clip] create_resource failed: {e:?}"),
         }
