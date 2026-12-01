@@ -11,6 +11,7 @@
 
 use nosi_l5_surface::SceneGraph;
 
+pub mod keys;
 pub mod wm;
 
 /// Порог полного рендера (zoom выше — текст и рамки).

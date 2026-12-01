@@ -9,6 +9,7 @@
 ![canvas](docs/screenshot-canvas.png)
 ![overview](docs/screenshot-overview.png)
 ![live window](docs/screenshot-window.png)
+![portal](docs/screenshot-portal.png)
 
 </div>
 
@@ -29,6 +30,9 @@
 | `nosi-news-core` | мир i64, камера (pan/zoom_at), хит-тест, frustum culling, семантический LOD |
 | `nosi-news-render` | софтверный RGBA-рендер: карточки, HUD, миникарта, PNG (5×7 шрифт) |
 | `nosi-news-proto` | клиентский протокол приложений: окна, ввод, владение узлами (fail-closed) |
+| `nosi-news-render::portal` | Portal-узлы: пиксельная поверхность (чужое окно/видео) внутри сцены |
+| `nosi-news-core::keys` | клавиатура: коды, модификаторы, раскладки EN/RU, реестр биндингов |
+| `nosi-news-display` | seat: DRM/KMS, evdev, VT (Linux), заглушка на прочих ОС |
 | `nosi-news` | демо-бинарь: сцена → кадр (`--out`, `--zoom`, `--pan`, `--wm-demo`, `--probe`) |
 | `nosi-l5-surface` (vendored) | SoA `SceneGraph` из стека n-osi; здесь координаты расширены до i64 |
 
@@ -51,6 +55,7 @@
 cargo test                        # 19 тестов: камера, culling, LOD, хит-тест, WM, рендер, шрифт
 cargo run -p nosi-news --features window -- --window   # живое окно 60 fps
 cargo run --release -p nosi-news -- --probe            # замер: p50/p95 кадра 1920x1080
+cargo run -p nosi-news -- --portal-demo                # портал: пиксельное «чужое окно» в сцене
 cargo run -p nosi-news -- --out canvas.png                            # полный рендер (zoom 1.0)
 cargo run -p nosi-news -- --out overview.png --zoom 0.12 --pan -20 -40  # обзор: LOD-плашки + миникарта
 ```

@@ -13,6 +13,8 @@ use nosi_l5_surface::SceneGraph;
 use nosi_news_core::{card_rect, Camera, Lod};
 
 /// Цвета интерфейса (тёмная тема N-OSI).
+pub mod portal;
+
 pub const BG: [u8; 3] = [0x0b, 0x0e, 0x13];
 pub const CARD: [u8; 3] = [0x12, 0x16, 0x1f];
 pub const LINE: [u8; 3] = [0x1f, 0x26, 0x33];
@@ -47,7 +49,8 @@ impl Frame {
         self.rgba[i + 2] = c[2];
     }
 
-    fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: [u8; 3]) {
+    /// Заливка прямоугольника (публично: нужно приложениям и порталам).
+    pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: [u8; 3]) {
         for yy in y..y + h {
             for xx in x..x + w {
                 self.put(xx, yy, c);

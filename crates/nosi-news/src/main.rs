@@ -54,6 +54,10 @@ fn main() {
                 probe();
                 return;
             }
+            "--portal-demo" => {
+                portal_demo();
+                return;
+            }
             "--seat" => {
                 let m = nosi_news_display::SeatMode { width: 0, height: 0 };
                 if let Err(e) = run_seat(m) {
@@ -272,6 +276,8 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
     let mut cx = (seat.width / 2) as i32;
     let mut cy = (seat.height / 2) as i32;
     let mut left = false;
+    let mut kb = nosi_news_core::keys::Keyboard::new();
+    let mut typed = String::new();
     let t0 = std::time::Instant::now();
 
     loop {
@@ -295,8 +301,40 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
                 RawInput::Btn { btn: Btn::WheelDown, .. } => {
                     let _ = wm.wheel(&mut cam, cx, cy, -1.0);
                 }
-                RawInput::Key { code: 1, down: true } => return Ok(()), // KEY_ESC
-                RawInput::Key { code: 102, down: true } => cam = Camera::default(), // KEY_HOME
+                RawInput::Key { code, down } => {
+                    use nosi_news_core::keys::{Command as Cmd, KeyEvent};
+                    for ev in kb.feed(code, down, false) {
+                        match ev {
+                            KeyEvent::Command(Cmd::Quit) => return Ok(()),
+                            KeyEvent::Command(Cmd::ResetCamera) => cam = Camera::default(),
+                            KeyEvent::Command(Cmd::ToggleLayout) => {
+                                kb.toggle_layout();
+                                typed.clear();
+                            }
+                            KeyEvent::Command(Cmd::ZoomIn) => {
+                                let _ = wm.wheel(&mut cam, cx, cy, 1.0);
+                            }
+                            KeyEvent::Command(Cmd::ZoomOut) => {
+                                let _ = wm.wheel(&mut cam, cx, cy, -1.0);
+                            }
+                            KeyEvent::Command(Cmd::FocusNext) | KeyEvent::Command(Cmd::FocusPrev) => {
+                                // перебор окон: поднимаем следующее по z-порядку
+                                if !wm.z.is_empty() {
+                                    let step = if matches!(ev, KeyEvent::Command(Cmd::FocusNext)) { 1 } else { wm.z.len() - 1 };
+                                    let id = wm.z[(wm.z.len() - 1 + step) % wm.z.len()];
+                                    wm.raise(id);
+                                    wm.focused = Some(id);
+                                }
+                            }
+                            KeyEvent::Text(ch) => {
+                                if typed.len() < 64 {
+                                    typed.push(ch);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -306,12 +344,23 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
         }
 
         let mut f = Frame::new(seat.width, seat.height);
+        let layout = match kb.layout {
+            nosi_news_core::keys::Layout::En => "EN",
+            nosi_news_core::keys::Layout::Ru => "RU",
+        };
+        let status_buf;
+        let status: &str = if typed.is_empty() {
+            layout
+        } else {
+            status_buf = typed.clone();
+            &status_buf
+        };
         let hud = Hud {
             title: "NOSI NEWS DESKTOP",
             node: "NODE 3475F98BD59FCFC",
             peers: 3,
             channel: "SEAT",
-            status: "DRM/KMS",
+            status,
         };
         draw_desktop_chrome(&mut f, &hud);
         let order = wm.render_order(&scene);
@@ -327,4 +376,66 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
         seat.present(&xrgb)?;
         std::thread::sleep(std::time::Duration::from_millis(16));
     }
+}
+
+/// Пиксельная поверхность «чужого приложения»: так выглядит буфер, который
+/// отдаёт X11-мост или `wl_shm`-клиент. Рисуем его нашим же Frame и затем
+/// вставляем в сцену через Portal — проверка, что чужой пиксель живёт в нашем
+/// холсте с зумом и LOD.
+fn legacy_terminal() -> nosi_news_render::portal::PixelSurface {
+    use nosi_news_render::{ACC, BG, CARD, FG, LINE, MUT};
+    let (w, h) = (320u32, 200u32);
+    let mut f = Frame::new(w, h);
+    f.rect(0, 0, w as i32, h as i32, BG);
+    f.rect(0, 0, w as i32, 18, CARD);
+    f.rect(0, 17, w as i32, 1, ACC);
+    f.text(6, 5, "LEGACY TERM  (X11 BRIDGE)", MUT);
+    let lines = [
+        "user@nosi:~$ n-osi status",
+        "node   3475F98BD59FCFC",
+        "peers  3   medium eth",
+        "tunnel ready   credits 8000000",
+        "scene  deltas 22B   hash 0x9f21c4",
+        "",
+        "user@nosi:~$ wm --list",
+        "  7  TERM             focused",
+        "  2  PRESSURE 4.6 BAR",
+        "  6  NODE 3 ONLINE",
+    ];
+    for (i, l) in lines.iter().enumerate() {
+        f.text(8, 28 + i as i32 * 12, l, if i == 0 || i == 6 { ACC } else { FG });
+    }
+    f.rect(0, (h - 1) as i32, w as i32, 1, LINE);
+    nosi_news_render::portal::PixelSurface::new(w, h, f.rgba).expect("буфер терминала")
+}
+
+fn portal_demo() {
+    use nosi_news_render::portal::{draw_portal, Portals};
+    let mut scene = demo_scene();
+    // «чужое» окно — обычный узел сцены с пиксельным содержимым
+    scene.add(42, 210, 160, "LEGACY TERM");
+    let mut portals = Portals::new();
+    portals.attach(&scene, 42, legacy_terminal()).expect("attach");
+
+    let cam = Camera::new(0.0, 0.0, 1.0);
+    let mut f = Frame::new(640, 400);
+    draw_desktop_chrome(&mut f, &Hud {
+        title: "NOSI NEWS DESKTOP",
+        node: "NODE 3475F98BD59FCFC",
+        peers: 3,
+        channel: "ETH",
+        status: "PORTAL: 1 LEGACY APP",
+    });
+    let order = (0..scene.ids.len()).collect::<Vec<_>>();
+    let (drawn, total) = render_scene_ordered(&mut f, &scene, &cam, &order, None);
+    let blitted = draw_portal(&mut f, &scene, &cam, &portals, 42);
+    draw_minimap(&mut f, &scene, &cam);
+    let out = std::path::PathBuf::from("docs/screenshot-portal.png");
+    f.save_png(&out).expect("PNG");
+    assert_png(&out);
+    println!(
+        "portal: узлов {drawn}/{total}, поверхность вставлена: {blitted}, версия {} → {}",
+        portals.version_of(42),
+        out.display()
+    );
 }
