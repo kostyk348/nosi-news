@@ -73,6 +73,9 @@ pub struct State {
     next_node: u32,
     serial: u32,
     keyboards: Vec<WlKeyboard>,
+    /// frame-callback'и, которым нужно отправить done ПОСЛЕ регистрации объекта
+    /// (иначе backend рвёт соединение: объекта ещё нет в карте клиента).
+    frame_cbs: Vec<WlCallback>,
     pointers: Vec<WlPointer>,
     last_surface: Option<WlSurface>,
 }
@@ -86,6 +89,7 @@ impl State {
             next_node: 1000,
             serial: 0,
             keyboards: Vec::new(),
+            frame_cbs: Vec::new(),
             pointers: Vec::new(),
             last_surface: None,
         }
@@ -236,9 +240,9 @@ impl Dispatch<WlSurface, SurfaceData> for State {
                 *data.pending.lock().unwrap() = buffer;
             }
             wl_surface::Request::Frame { callback } => {
-                // клиент ждёт кадр: создаём wl_callback и сразу отдаём done
+                // клиент ждёт кадр; done уйдёт после регистрации объекта — в dispatch()
                 let cb = data_init.init(callback, ());
-                cb.done(0);
+                state.frame_cbs.push(cb);
             }
             wl_surface::Request::Commit => {
                 // xdg: первый commit без буфера — повод отправить configure
@@ -680,6 +684,10 @@ impl Host {
             .display
             .dispatch_clients(&mut self.state)
             .map_err(|e| HostError::Client(e.to_string()))?;
+        // теперь объекты зарегистрированы — можно отдавать кадры
+        while let Some(cb) = self.state.frame_cbs.pop() {
+            cb.done(0);
+        }
         self.display.flush_clients().map_err(|e| HostError::Client(e.to_string()))?;
         Ok(n)
     }

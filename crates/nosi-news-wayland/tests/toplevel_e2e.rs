@@ -41,7 +41,20 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for App {
 }
 
 delegate_noop!(App: wl_compositor::WlCompositor);
-delegate_noop!(App: wl_shm::WlShm);
+impl Dispatch<wl_shm::WlShm, ()> for App {
+    fn event(
+        _state: &mut Self,
+        _proxy: &wl_shm::WlShm,
+        event: wl_shm::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        if let wl_shm::Event::Format { .. } = event {
+            // сервер объявляет поддерживаемые форматы — принимаем
+        }
+    }
+}
 delegate_noop!(App: wl_shm_pool::WlShmPool);
 delegate_noop!(App: wl_surface::WlSurface);
 
