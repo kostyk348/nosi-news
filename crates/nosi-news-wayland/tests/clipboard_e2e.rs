@@ -15,7 +15,7 @@ use nosi_news_wayland::Host;
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{
     wl_data_device::{self, WlDataDevice},
-    wl_data_device_manager::WlDataDeviceManager,
+    wl_data_device_manager::{self, WlDataDeviceManager},
     wl_data_offer::{self, WlDataOffer},
     wl_data_source::{self, WlDataSource},
     wl_registry,
