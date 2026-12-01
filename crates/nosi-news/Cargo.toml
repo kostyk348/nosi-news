@@ -1,0 +1,10 @@
+[package]
+name = "nosi-news"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NeWS desktop for N-OSI: scene renderer, window shell, DE prototype"
+
+[dependencies]
+nosi-l5-surface = { path = "../nosi-l5-surface" }
+png = "0.17"

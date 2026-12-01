@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo test
+        run: cargo test
+      - name: render sample desktop
+        run: cargo run -q -p nosi-news -- --out news-desktop.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: news-desktop-${{ matrix.os }}
+          path: news-desktop.png
