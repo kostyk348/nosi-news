@@ -17,7 +17,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: cargo test
         run: cargo test
-      - name: render canvas + overview (M2: camera, culling, LOD)
+      - name: render canvas and overview frames (camera, culling, LOD)
         run: |
           cargo run -q -p nosi-news -- --out canvas.png
           cargo run -q -p nosi-news -- --out overview.png --zoom 0.12 --pan -20 -40
