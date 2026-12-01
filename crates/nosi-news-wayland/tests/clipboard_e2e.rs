@@ -147,6 +147,7 @@ fn clipboard_selection_is_delivered_between_clients() {
         let seat = globals.bind::<WlSeat, _, _>(&qh, 1..=7, ()).expect("seat");
         let _device = manager.get_data_device(&seat, &qh, ());
         queue.roundtrip(&mut app).expect("roundtrip b");
+        eprintln!("[test] B device ready");
         ready_tx.send(()).unwrap();
 
         // ждём selection + mime
@@ -161,8 +162,10 @@ fn clipboard_selection_is_delivered_between_clients() {
         assert_eq!(mime, "text/plain;charset=utf-8");
 
         let (read_end, write_end) = pipe();
+        eprintln!("[test] B calls receive mime={mime}");
         offer.receive(mime, write_end.as_fd());
         conn.flush().expect("flush receive");
+        eprintln!("[test] B flushed receive");
         // закрываем нашу копию write-конца: данные придут от владельца
         drop(write_end);
 
@@ -195,6 +198,7 @@ fn clipboard_selection_is_delivered_between_clients() {
         queue.roundtrip(&mut app).expect("roundtrip a");
         device.set_selection(Some(&source), 1);
         conn.flush().expect("flush selection");
+        eprintln!("[test] A set_selection flushed");
 
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline && !*SENT.lock().unwrap() {
