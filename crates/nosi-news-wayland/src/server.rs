@@ -714,14 +714,17 @@ impl State {
             return;
         };
         let mimes = mimes.clone();
-        let Some(client) = dev.client() else { return };
-        if let Ok(offer) = client.create_resource::<WlDataOffer, _, Self>(
-            dhandle,
-            DATA_DEVICE_VERSION,
-            DataOfferData { mimes },
-        ) {
-            dev.data_offer(&offer);
-            dev.selection(Some(&offer));
+        let Some(client) = dev.client() else {
+            eprintln!("[clip] device has no client");
+            return;
+        };
+        match client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes }) {
+            Ok(offer) => {
+                eprintln!("[clip] offer created {} -> data_offer+selection", offer.id().protocol_id());
+                dev.data_offer(&offer);
+                dev.selection(Some(&offer));
+            }
+            Err(e) => eprintln!("[clip] create_resource failed: {e:?}"),
         }
     }
 }
