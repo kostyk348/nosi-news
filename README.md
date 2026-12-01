@@ -8,6 +8,7 @@
 
 ![canvas](docs/screenshot-canvas.png)
 ![overview](docs/screenshot-overview.png)
+![live window](docs/screenshot-window.png)
 
 </div>
 
@@ -36,10 +37,14 @@
 ## Запуск
 
 ```bash
-cargo test                        # 15 тестов: камера, culling, LOD, хит-тест, рендер, шрифт
+cargo test                        # 19 тестов: камера, culling, LOD, хит-тест, WM, рендер, шрифт
+cargo run -p nosi-news --features window -- --window   # живое окно 60 fps
 cargo run -p nosi-news -- --out canvas.png                            # полный рендер (zoom 1.0)
 cargo run -p nosi-news -- --out overview.png --zoom 0.12 --pan -20 -40  # обзор: LOD-плашки + миникарта
 ```
+
+Управление в окне: ЛКМ по пустому месту — панорама, ЛКМ по карточке — фокус+перетаскивание
+(дельта к сети ≤25 Гц, финал уходит на отпускании), колесо — зум под курсором, `Home` — сброс.
 
 `кадр 640x400 @ zoom 1.00: видно 8 из 11 узлов` — это frustum culling в действии
 (далёкие зоны не доходят до растеризации; на обзоре `zoom 0.12` видно 10 из 11).
@@ -62,7 +67,11 @@ cargo run -p nosi-news -- --out overview.png --zoom 0.12 --pan -20 -40  # обз
 - [x] **M2 (ядро)**: бесконечный холст (i64), камера pan/zoom-under-cursor, frustum culling,
       semantic LOD (Full/Compact/Badge), хит-тест с учётом зума, миникарта, HUD;
       тесты: roundtrip трансформаций на zoom 0.05…8, culling 1000 узлов
-- [ ] **M2 (окно)**: `minifb`/`winit` backend (feature), 60 fps, ввод мышь/клавиатура
+- [x] **M2 (окно)**: `minifb` backend за feature `window` — 60 fps, панорама мышью,
+      зум колесом под курсором, `Home` — сброс камеры (окно на скриншоте выше — живой кадр)
+- [x] **M3**: WM-ядро — фокус, z-order с поднятием по клику, drag окна; троттлинг
+      координатных дельт 25 Гц + обязательная финальная дельта на отпускании;
+      фон — панорама, колесо — `zoom_at`. Всё покрыто headless-тестами с явными часами
 - [ ] **оконный менеджер**: перетаскивание (drag → `set_pos`), фокус, z-order, титлбары
 - [ ] **связка с демоном**: сцена приходит капсулами `SCHEMA_SCENE` из `nosi-tund`,
       события уходят капсулами обратно (L3-права на каждый поток)
