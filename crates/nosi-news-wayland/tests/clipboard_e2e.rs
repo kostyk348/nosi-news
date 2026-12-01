@@ -83,7 +83,9 @@ impl Dispatch<WlDataDevice, ()> for App {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        eprintln!("[test] device event: {:?}", std::mem::discriminant(&event));
         if let wl_data_device::Event::Selection { id } = event {
+            eprintln!("[test] selection received, offer={}", id.is_some());
             *OFFER.lock().unwrap() = id;
         }
     }
@@ -102,7 +104,9 @@ impl Dispatch<WlDataOffer, ()> for App {
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
+        eprintln!("[test] offer event");
         if let wl_data_offer::Event::Offer { mime_type } = event {
+            eprintln!("[test] offer mime {mime_type}");
             *MIME.lock().unwrap() = Some(mime_type);
         }
     }
