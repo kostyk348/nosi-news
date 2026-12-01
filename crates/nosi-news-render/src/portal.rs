@@ -109,6 +109,13 @@ impl Portals {
         self.map.remove(&node).is_some()
     }
 
+    /// Узлы, у которых есть поверхность (для отрисовки/тестов).
+    pub fn node_ids(&self) -> Vec<u32> {
+        let mut v: Vec<u32> = self.map.keys().copied().collect();
+        v.sort_unstable();
+        v
+    }
+
     pub fn version_of(&self, node: u32) -> u64 {
         self.map.get(&node).map(|s| s.version).unwrap_or(0)
     }
