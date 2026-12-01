@@ -52,7 +52,7 @@
 | Мультимонитор | XRandR / `wl_output` | зоны на холсте + несколько DRM-CRTC | ⬜ P2 |
 | VT-переключение, консоль | есть | `KD_GRAPHICS` + `VT_RELDISP` | ⬜ P2 |
 | Блокировка экрана / сессия | logind + PAM | D-Bus `org.freedesktop.login1` | ⬜ P4 |
-| Приложения X11 | нативно | Portal-узел готов (композиция буфера); нужен протокол моста | 🟡 пиксель есть, протокол — P5 |
+| Приложения X11 | нативно | **Xwayland работает**: `xdpyinfo` отвечает, окно `xeyes` в сцене (e2e в CI) | ✅ базово |
 | Приложения Wayland | нативно | `wl_compositor`+`wl_shm`+`xdg_shell`+`wl_output`: toplevel с configure и пикселями (2 e2e в CI) | ✅ шаги 1–2; нужен `wl_seat` |
 | GPU: EGL/GLES, видео-дека | есть | GBM + EGL + VA-API, узлы с `content_ref` на текстуру | ⬜ P6 |
 | HDR, VRR, 10 бит/цвет | есть | DRM-плоскости + цветовые свойства | ⬜ P6 |

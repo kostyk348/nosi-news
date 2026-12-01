@@ -10,8 +10,16 @@
 ![overview](docs/screenshot-overview.png)
 ![live window](docs/screenshot-window.png)
 ![portal](docs/screenshot-portal.png)
+![xeyes on our compositor](docs/xwayland-xeyes.png)
 
 </div>
+
+## Живое X11-приложение на нашем композиторе
+
+Кадр выше — **не скриншот X-сервера**, а буфер, который мы сняли из Portal-узла:
+`xeyes` (X11) → Xwayland → наш Wayland-сервер → wl_shm → сцена → PNG.
+CI-задача `xwayland-e2e` поднимает Xwayland поверх нашего сокета, запускает `xdpyinfo`
+и `xeyes`, и проверяет, что окно доехало до сцены (`surfaces=2 portals=1`).
 
 ## Замена X11/Wayland
 
