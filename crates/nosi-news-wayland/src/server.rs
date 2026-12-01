@@ -229,11 +229,16 @@ impl Dispatch<WlSurface, SurfaceData> for State {
         request: wl_surface::Request,
         data: &SurfaceData,
         _dhandle: &DisplayHandle,
-        _data_init: &mut DataInit<'_, Self>,
+        data_init: &mut DataInit<'_, Self>,
     ) {
         match request {
             wl_surface::Request::Attach { buffer, .. } => {
                 *data.pending.lock().unwrap() = buffer;
+            }
+            wl_surface::Request::Frame { callback } => {
+                // клиент ждёт кадр: создаём wl_callback и сразу отдаём done
+                let cb = data_init.init(callback, ());
+                cb.done(0);
             }
             wl_surface::Request::Commit => {
                 // xdg: первый commit без буфера — повод отправить configure
