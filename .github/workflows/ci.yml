@@ -52,10 +52,10 @@ jobs:
           HOST=$!
           sleep 2
           export WAYLAND_DISPLAY=/tmp/nosi-wl.sock
-          Xwayland :99 -nolisten tcp -ac -noreset > xwayland.log 2>&1 &
+          WAYLAND_DEBUG=1 Xwayland :99 -nolisten tcp -ac -noreset > xwayland.log 2>&1 &
           sleep 5
           if ! DISPLAY=:99 xdpyinfo > xdpyinfo.log 2>&1; then
-            echo "--- xwayland.log"; cat xwayland.log
+            echo "--- xwayland.log (tail)"; tail -80 xwayland.log
             echo "--- host.log"; cat host.log
             exit 1
           fi

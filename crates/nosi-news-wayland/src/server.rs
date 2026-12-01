@@ -274,7 +274,10 @@ impl GlobalDispatch<WlShm, ()> for State {
         _global_data: &(),
         data_init: &mut DataInit<'_, Self>,
     ) {
-        data_init.init(resource, ());
+        let shm = data_init.init(resource, ());
+        // клиенты выбирают формат из объявленных; без них Xwayland/аппы падают
+        shm.format(Format::Argb8888);
+        shm.format(Format::Xrgb8888);
     }
 }
 
