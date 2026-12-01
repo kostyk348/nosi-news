@@ -19,6 +19,11 @@ use wayland_server::protocol::{
     wl_shm_pool::{self, WlShmPool},
     wl_surface::{self, WlSurface},
 };
+use wayland_protocols::xdg::shell::server::{
+    xdg_positioner::XdgPositioner, xdg_popup::XdgPopup, xdg_surface::{self, XdgSurface},
+    xdg_toplevel::{self, XdgToplevel}, xdg_wm_base::{self, XdgWmBase},
+};
+use wayland_server::protocol::wl_output::{self, WlOutput};
 use wayland_server::{Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource, WEnum};
 
 use nosi_l5_surface::SceneGraph;
@@ -26,6 +31,11 @@ use nosi_news_render::portal::{PixelSurface, Portals};
 
 pub const COMPOSITOR_VERSION: u32 = 4;
 pub const SHM_VERSION: u32 = 1;
+pub const WM_BASE_VERSION: u32 = 1;
+pub const OUTPUT_VERSION: u32 = 4;
+/// Логический размер выхода (экран seat'а); в реальной сессии — из DRM-режима.
+pub const SCREEN_W: i32 = 1920;
+pub const SCREEN_H: i32 = 1080;
 
 #[derive(Debug)]
 pub enum HostError {
@@ -56,15 +66,22 @@ pub struct State {
     pub portals: Portals,
     surfaces: HashMap<u32, u32>,
     next_node: u32,
+    serial: u32,
 }
 
 impl State {
     pub fn new() -> Self {
-        Self { scene: SceneGraph::new(), portals: Portals::new(), surfaces: HashMap::new(), next_node: 1000 }
+        Self { scene: SceneGraph::new(), portals: Portals::new(), surfaces: HashMap::new(), next_node: 1000, serial: 0 }
     }
 
     pub fn surface_count(&self) -> usize {
         self.surfaces.len()
+    }
+
+    /// Серийный номер для `configure` (каждый configure — новый serial).
+    fn next_serial(&mut self) -> u32 {
+        self.serial = self.serial.wrapping_add(1).max(1);
+        self.serial
     }
 
     fn create_node(&mut self) -> u32 {
@@ -109,6 +126,10 @@ impl Default for State {
 struct SurfaceData {
     node: u32,
     pending: Mutex<Option<WlBuffer>>,
+    /// Роль xdg_surface (если у поверхности есть окно).
+    xdg: Mutex<Option<XdgSurface>>,
+    toplevel: Mutex<Option<XdgToplevel>>,
+    configured: std::sync::atomic::AtomicBool,
 }
 
 struct BufferData {
@@ -150,7 +171,16 @@ impl Dispatch<WlCompositor, ()> for State {
         match request {
             wl_compositor::Request::CreateSurface { id } => {
                 let node = state.create_node();
-                data_init.init(id, SurfaceData { node, pending: Mutex::new(None) });
+                data_init.init(
+                    id,
+                    SurfaceData {
+                        node,
+                        pending: Mutex::new(None),
+                        xdg: Mutex::new(None),
+                        toplevel: Mutex::new(None),
+                        configured: std::sync::atomic::AtomicBool::new(false),
+                    },
+                );
             }
             wl_compositor::Request::CreateRegion { id } => {
                 data_init.init(id, ());
@@ -188,6 +218,20 @@ impl Dispatch<WlSurface, SurfaceData> for State {
                 *data.pending.lock().unwrap() = buffer;
             }
             wl_surface::Request::Commit => {
+                // xdg: первый commit без буфера — повод отправить configure
+                if data.xdg.lock().unwrap().is_some()
+                    && !data.configured.swap(true, std::sync::atomic::Ordering::SeqCst)
+                {
+                    let serial = state.next_serial();
+                    // порядок по протоколу: сначала toplevel.configure, потом
+                    // xdg_surface.configure — он завершает последовательность
+                    if let Some(tl) = data.toplevel.lock().unwrap().as_ref() {
+                        tl.configure(0, 0, Vec::new());
+                    }
+                    if let Some(xdg) = data.xdg.lock().unwrap().as_ref() {
+                        xdg.configure(serial);
+                    }
+                }
                 let buf = data.pending.lock().unwrap().take();
                 if let Some(buf) = buf {
                     state.commit_surface(data.node, &buf);
@@ -280,6 +324,196 @@ impl Dispatch<WlCallback, ()> for State {
     }
 }
 
+
+// ---------- xdg_shell ----------
+
+impl GlobalDispatch<XdgWmBase, ()> for State {
+    fn bind(
+        _state: &mut Self,
+        _handle: &DisplayHandle,
+        _client: &Client,
+        resource: New<XdgWmBase>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<XdgWmBase, ()> for State {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        resource: &XdgWmBase,
+        request: xdg_wm_base::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_wm_base::Request::GetXdgSurface { id, surface } => {
+                let node = surface.data::<SurfaceData>().map(|d| d.node).unwrap_or(0);
+                let xdg = data_init.init(id, XdgSurfaceData { node, surface: surface.clone() });
+                // роль запоминаем на самой поверхности: commit отправит configure
+                if let Some(sd) = surface.data::<SurfaceData>() {
+                    *sd.xdg.lock().unwrap() = Some(xdg);
+                }
+            }
+            xdg_wm_base::Request::CreatePositioner { id } => {
+                data_init.init(id, ());
+            }
+            xdg_wm_base::Request::Pong { .. } => {
+                // клиент ответил на ping — жив
+            }
+            _ => {}
+        }
+        let _ = resource;
+    }
+}
+
+struct XdgSurfaceData {
+    node: u32,
+    surface: WlSurface,
+}
+
+impl Dispatch<XdgSurface, XdgSurfaceData> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        _resource: &XdgSurface,
+        request: xdg_surface::Request,
+        data: &XdgSurfaceData,
+        _dhandle: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_surface::Request::GetToplevel { id } => {
+                let tl = data_init.init(id, ToplevelData { node: data.node });
+                if let Some(sd) = data.surface.data::<SurfaceData>() {
+                    *sd.toplevel.lock().unwrap() = Some(tl);
+                }
+            }
+            xdg_surface::Request::SetWindowGeometry { .. } => {}
+            xdg_surface::Request::AckConfigure { serial } => {
+                let _ = serial;
+            }
+            _ => {}
+        }
+        let _ = state;
+    }
+}
+
+struct ToplevelData {
+    node: u32,
+}
+
+impl Dispatch<XdgToplevel, ToplevelData> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        resource: &XdgToplevel,
+        request: xdg_toplevel::Request,
+        _data: &ToplevelData,
+        _dhandle: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            xdg_toplevel::Request::SetTitle { title } => {
+                // заголовок окна — в текст узла сцены
+                if let Some(n) = _data.node.checked_sub(1).map(|_| _data.node) {
+                    if let Some(i) = state.scene.index_of(n) {
+                        let short: String = title.chars().take(40).collect();
+                        state.scene.texts[i] = short.to_uppercase();
+                    }
+                }
+            }
+            xdg_toplevel::Request::SetAppId { .. } => {}
+            xdg_toplevel::Request::Move { .. } | xdg_toplevel::Request::Resize { .. } => {
+                // перетаскивание/ресайз — следующий шаг (нужен wl_seat с serial)
+            }
+            xdg_toplevel::Request::SetMaximized { .. }
+            | xdg_toplevel::Request::UnsetMaximized { .. }
+            | xdg_toplevel::Request::SetFullscreen { .. }
+            | xdg_toplevel::Request::UnsetFullscreen { .. }
+            | xdg_toplevel::Request::SetMinimized { .. } => {}
+            _ => {}
+        }
+        let _ = (resource, data_init);
+    }
+}
+
+impl Dispatch<XdgPopup, ()> for State {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &XdgPopup,
+        _request: <XdgPopup as Resource>::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<XdgPositioner, ()> for State {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &XdgPositioner,
+        _request: <XdgPositioner as Resource>::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+// ---------- wl_output ----------
+
+impl GlobalDispatch<WlOutput, ()> for State {
+    fn bind(
+        _state: &mut Self,
+        _handle: &DisplayHandle,
+        _client: &Client,
+        resource: New<WlOutput>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let output = data_init.init(resource, ());
+        output.geometry(
+            0,
+            0,
+            300,
+            200,
+            wl_output::Subpixel::Unknown,
+            "N-OSI".to_string(),
+            "NEWS-SEAT".to_string(),
+            wl_output::Transform::Normal,
+        );
+        output.mode(
+            wl_output::Mode::Current | wl_output::Mode::Preferred,
+            SCREEN_W,
+            SCREEN_H,
+            60_000,
+        );
+        output.scale(1);
+        output.done();
+    }
+}
+
+impl Dispatch<WlOutput, ()> for State {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlOutput,
+        _request: wl_output::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
 pub struct Host {
     display: Display<State>,
     pub state: State,
@@ -291,6 +525,8 @@ impl Host {
         let handle = display.handle();
         handle.create_global::<State, WlCompositor, ()>(COMPOSITOR_VERSION, ());
         handle.create_global::<State, WlShm, ()>(SHM_VERSION, ());
+        handle.create_global::<State, XdgWmBase, ()>(WM_BASE_VERSION, ());
+        handle.create_global::<State, WlOutput, ()>(OUTPUT_VERSION, ());
         Ok(Self { display, state: State::new() })
     }
 

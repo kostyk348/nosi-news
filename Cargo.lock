@@ -429,7 +429,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wayland-client 0.29.5",
  "wayland-cursor",
- "wayland-protocols",
+ "wayland-protocols 0.29.5",
  "winapi",
  "x11-dl",
 ]
@@ -536,6 +536,7 @@ dependencies = [
  "nosi-news-render",
  "wayland-backend",
  "wayland-client 0.31.15",
+ "wayland-protocols 0.31.2",
  "wayland-server",
 ]
 
@@ -970,6 +971,19 @@ dependencies = [
  "wayland-client 0.29.5",
  "wayland-commons",
  "wayland-scanner 0.29.5",
+]
+
+[[package]]
+name = "wayland-protocols"
+version = "0.31.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f81f365b8b4a97f422ac0e8737c438024b5951734506b0e1d775c73030561f4"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client 0.31.15",
+ "wayland-scanner 0.31.11",
+ "wayland-server",
 ]
 
 [[package]]
