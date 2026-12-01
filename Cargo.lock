@@ -75,9 +75,26 @@ version = "0.1.0"
 
 [[package]]
 name = "nosi-news"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nosi-l5-surface",
+ "nosi-news-core",
+ "nosi-news-render",
+]
+
+[[package]]
+name = "nosi-news-core"
+version = "0.2.0"
+dependencies = [
+ "nosi-l5-surface",
+]
+
+[[package]]
+name = "nosi-news-render"
+version = "0.2.0"
+dependencies = [
+ "nosi-l5-surface",
+ "nosi-news-core",
  "png",
 ]
 

@@ -1,0 +1,9 @@
+[package]
+name = "nosi-news-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NeWS desktop core: world-space scene, camera, culling, semantic LOD, hit-test"
+
+[dependencies]
+nosi-l5-surface = { path = "../nosi-l5-surface" }

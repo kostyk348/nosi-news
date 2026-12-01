@@ -10,6 +10,7 @@
 //! без скрытого состояния; привязка узла к потоку данных L3 рисуется плашкой.
 
 use nosi_l5_surface::SceneGraph;
+use nosi_news_core::{card_rect, Camera, Lod};
 
 /// Цвета интерфейса (тёмная тема N-OSI).
 pub const BG: [u8; 3] = [0x0b, 0x0e, 0x13];
@@ -96,39 +97,126 @@ impl Frame {
     }
 }
 
-/// Верхняя панель «рабочего стола»: заголовок, статус, индикатор N-OSI.
-pub fn draw_desktop_chrome(f: &mut Frame, title: &str, status: &str) {
+/// Верхняя панель «рабочего стола»: заголовок, пиры, канал, статус; строка узла.
+pub fn draw_desktop_chrome(f: &mut Frame, hud: &Hud) {
     f.rect(0, 0, f.w as i32, 1, LINE);
-    f.text(10, 6, title, FG);
-    let tw = (title.chars().count() * 6 + 10) as i32;
-    f.rect(tw + 10, 7, 4, 4, ACC); // «живой» индикатор
-    let sw = status.chars().count() as i32 * 6;
-    f.text((f.w as i32 - sw - 10).max(tw + 26), 6, status, MUT);
-    f.rect(0, 20, f.w as i32, 1, LINE);
+    f.text(10, 6, hud.title, FG);
+    let tw = (hud.title.chars().count() * 6 + 10) as i32;
+    f.rect(tw + 10, 7, 4, 4, ACC);
+    let mut right = hud.status.to_string();
+    if hud.peers > 0 {
+        right = format!("{} PEERS  {}  {}", hud.peers, hud.channel, hud.status);
+    }
+    let sw = right.chars().count() as i32 * 6;
+    let x = (f.w as i32 - sw - 10).max(tw + 26);
+    f.text(x, 6, &right, MUT);
+    f.text(10, 24, hud.node, MUT);
+    f.rect(0, 36, f.w as i32, 1, LINE);
 }
 
-/// Отрисовка сцены как окон: каждый узел — карточка с текстом.
-/// Возвращает число нарисованных узлов.
-pub fn render_scene(f: &mut Frame, scene: &SceneGraph) -> usize {
+/// Данные верхней панели (Screen Space, HUD не скроллится).
+pub struct Hud<'a> {
+    pub title: &'a str,
+    pub node: &'a str,
+    pub peers: usize,
+    pub channel: &'a str,
+    pub status: &'a str,
+}
+
+/// Отрисовка сцены через камеру с семантическим LOD и отсечением.
+/// Возвращает (отрисовано, всего узлов).
+pub fn render_scene(f: &mut Frame, scene: &SceneGraph, cam: &Camera) -> (usize, usize) {
+    let vis = nosi_news_core::visible_nodes(scene, cam, f.w, f.h);
+    let lod = cam.lod();
     let mut drawn = 0;
-    for i in 0..scene.ids.len() {
-        let x = scene.x[i].max(0) as i32;
-        let y = (scene.y[i].max(0) as i32) + 26; // ниже верхней панели
-        let label = &scene.texts[i];
-        let w = ((label.chars().count() as i32) * 6 + 18).max(64);
-        let h = 22;
-        f.card(x, y, w, h);
-        // «титлбар»: точка привязки к потоку L3
+    for &i in &vis {
+        let (wx, wy, ww, _wh) = card_rect(scene, i);
+        let (sx, sy) = cam.world_to_screen(wx, wy);
+        let sw = ((ww as f64) * cam.zoom).round().max(8.0) as i32;
+        let sh = ((22.0 * cam.zoom).round() as i32).max(6);
         let dot = if scene.binding[i] != nosi_l5_surface::BIND_NONE {
             ACC
         } else {
             MUT
         };
-        f.rect(x + 5, y + 7, 4, 4, dot);
-        f.text(x + 13, y + 8, label, FG);
+        match lod {
+            Lod::Full => {
+                f.card(sx, sy, sw, sh);
+                f.rect(sx + 5, sy + 7, 4, 4, dot);
+                f.text(sx + 13, sy + 8, &scene.texts[i], FG);
+            }
+            Lod::Compact => {
+                f.card(sx, sy, sw, sh);
+                f.rect(sx + 4, sy + (sh / 2 - 1).max(1), 3, 3, dot);
+                let short: String = scene.texts[i].chars().take(12).collect();
+                if sh >= 12 && sw >= 24 {
+                    f.text(sx + 10, sy + (sh / 2 - 3).max(2), &short, MUT);
+                }
+            }
+            Lod::Badge => {
+                let side = sh.max(4);
+                let color = if scene.binding[i] != nosi_l5_surface::BIND_NONE {
+                    ACC
+                } else {
+                    LINE
+                };
+                f.rect(sx, sy, sw.max(side), side, color);
+            }
+        }
         drawn += 1;
     }
-    drawn
+    (drawn, scene.ids.len())
+}
+
+/// Миникарта холста (Screen Space): все узлы мира + прямоугольник вьюпорта.
+pub fn draw_minimap(f: &mut Frame, scene: &SceneGraph, cam: &Camera) {
+    const MW: i32 = 140;
+    const MH: i32 = 90;
+    let x0 = (f.w as i32 - MW - 8).max(0);
+    let y0 = (f.h as i32 - MH - 8).max(0);
+    f.card(x0, y0, MW, MH);
+    let mut minx = i64::MAX;
+    let mut miny = i64::MAX;
+    let mut maxx = i64::MIN;
+    let mut maxy = i64::MIN;
+    for i in 0..scene.ids.len() {
+        let (x, y, w, h) = card_rect(scene, i);
+        minx = minx.min(x);
+        miny = miny.min(y);
+        maxx = maxx.max(x + w);
+        maxy = maxy.max(y + h);
+    }
+    if minx == i64::MAX {
+        return;
+    }
+    let pad = 6;
+    let spanx = (maxx - minx).max(1) as f64;
+    let spany = (maxy - miny).max(1) as f64;
+    let sc = ((MW - pad * 2) as f64 / spanx).min((MH - pad * 2) as f64 / spany);
+    let to_map = |x: i64, y: i64| -> (i32, i32) {
+        (
+            x0 + pad + ((x - minx) as f64 * sc) as i32,
+            y0 + pad + ((y - miny) as f64 * sc) as i32,
+        )
+    };
+    for i in 0..scene.ids.len() {
+        let (x, y, _, _) = card_rect(scene, i);
+        let (mx, my) = to_map(x, y);
+        f.rect(mx, my, 2, 2, MUT);
+    }
+    let (vx0, vy0, vx1, vy1) = cam.visible_world(f.w, f.h);
+    let (ax, ay) = to_map(vx0, vy0);
+    let (bx, by) = to_map(vx1, vy1);
+    let vw = (bx - ax).max(2);
+    let vh = (by - ay).max(2);
+    for xx in ax..ax + vw {
+        f.put(xx, ay, ACC);
+        f.put(xx, ay + vh, ACC);
+    }
+    for yy in ay..ay + vh {
+        f.put(ax, yy, ACC);
+        f.put(ax + vw, yy, ACC);
+    }
 }
 
 /// Быстрая проверка: PNG-буфер начинается с сигнатуры PNG.
@@ -193,18 +281,31 @@ fn glyph(ch: char) -> [u8; 7] {
 mod tests {
     use super::*;
 
-    #[test]
-    fn renders_scene_to_png() {
+    fn mnemonic() -> SceneGraph {
         let mut scene = SceneGraph::new();
-        scene.add(1, 12, 10, "PUMP 1  START");
-        scene.add(2, 12, 44, "PRESSURE 4.2 BAR");
-        scene.add(3, 12, 78, "TEMP 61 C");
-        scene.add(4, 200, 10, "NODE 3 ONLINE");
-        let mut f = Frame::new(420, 160);
-        draw_desktop_chrome(&mut f, "NOSI NEWS DESKTOP", "3 NODES  TUNNEL UP");
-        assert_eq!(render_scene(&mut f, &scene), 4);
-        // пиксель карточки не совпадает с фоном
-        let i = ((40 * 420 + 12) * 4) as usize;
+        scene.add(1, 12, 46, "PUMP 1  START");
+        scene.add(2, 12, 80, "PRESSURE 4.2 BAR");
+        scene.add(3, 12, 114, "TEMP 61 C");
+        scene.add(4, 200, 46, "NODE 3 ONLINE");
+        scene
+    }
+
+    #[test]
+    fn renders_scene_to_png_with_camera() {
+        let scene = mnemonic();
+        let cam = Camera::new(0.0, 0.0, 1.0);
+        let mut f = Frame::new(460, 190);
+        let hud = Hud {
+            title: "NOSI NEWS DESKTOP",
+            node: "NODE 3475F98BD59FCFC",
+            peers: 3,
+            channel: "ETH",
+            status: "CAPABILITIES OK",
+        };
+        draw_desktop_chrome(&mut f, &hud);
+        let (drawn, total) = render_scene(&mut f, &scene, &cam);
+        assert_eq!((drawn, total), (4, 4));
+        let i = ((60 * 460 + 12) * 4) as usize;
         assert_ne!(&f.rgba[i..i + 3], &BG);
         let path = std::env::temp_dir().join("nosi_news_test.png");
         f.save_png(&path).unwrap();
@@ -213,9 +314,36 @@ mod tests {
     }
 
     #[test]
+    fn lod_badges_below_threshold_and_culling_report() {
+        let mut scene = SceneGraph::new();
+        for i in 0..50u32 {
+            scene.add(i, (i as i64) * 30, 0, "NODE STATUS OK");
+        }
+        let cam_far = Camera::new(100000.0, 100000.0, 0.05);
+        let mut f = Frame::new(320, 200);
+        let (drawn, total) = render_scene(&mut f, &scene, &cam_far);
+        assert_eq!(total, 50);
+        assert!(drawn < total, "далёкая сцена должна отсекаться");
+        let cam_on = Camera::new(0.0, -10.0, 0.1);
+        let (drawn2, _) = render_scene(&mut f, &scene, &cam_on);
+        assert!(drawn2 > 0);
+    }
+
+    #[test]
+    fn minimap_draws_frame() {
+        let mut scene = SceneGraph::new();
+        scene.add(1, 0, 0, "A");
+        scene.add(2, 900, 500, "B");
+        let cam = Camera::new(0.0, 0.0, 0.5);
+        let mut f = Frame::new(300, 200);
+        draw_minimap(&mut f, &scene, &cam);
+        let i = (((200 - 90 - 8) as u32 * 300 + (300 - 140 - 8) as u32) * 4) as usize;
+        assert_eq!(&f.rgba[i..i + 3], &LINE);
+    }
+
+    #[test]
     fn glyphs_are_5x7_and_unknown_draws_frame() {
         assert_eq!(glyph('A').len(), 7);
-        // 5 бит в ширину: старшие биты (5..7) обязаны быть нулевыми
         assert!(glyph('A').iter().all(|&r| r & 0xE0 == 0));
         assert_eq!(glyph('\u{1F600}'), [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F]);
     }

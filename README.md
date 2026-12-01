@@ -2,13 +2,23 @@
 
 <div align="center">
 
-**Клиент поверхности L5 и каркас оконного менеджера для стека [N-OSI](https://github.com/kostyk348/n-osi)**
+**Клиент поверхности L5, бесконечный холст и каркас оконного менеджера для стека [N-OSI](https://github.com/kostyk348/n-osi)**
 
-Сцена N-OSI → пиксели · события ввода → типизированные `Event` · сеть — только капсулы L3/L4
+Сцена N-OSI → пиксели · камера/зум/LOD локально · сеть — только капсулы L3/L4
 
-![desktop](docs/screenshot-desktop.png)
+![canvas](docs/screenshot-canvas.png)
+![overview](docs/screenshot-overview.png)
 
 </div>
+
+## Структура (по ТЗ)
+
+| Крейт | Что внутри |
+|---|---|
+| `nosi-news-core` | мир i64, камера (pan/zoom_at), хит-тест, frustum culling, семантический LOD |
+| `nosi-news-render` | софтверный RGBA-рендер: карточки, HUD, миникарта, PNG (5×7 шрифт) |
+| `nosi-news` | демо-бинарь: сцена → кадр (`--out`, `--zoom`, `--pan`) |
+| `nosi-l5-surface` (vendored) | SoA `SceneGraph` из стека n-osi; здесь координаты расширены до i64 |
 
 ## Что это
 
@@ -26,10 +36,13 @@
 ## Запуск
 
 ```bash
-cargo test                        # 7 тестов: рендер, шрифт, PNG-сигнатура, дельта сцены
-cargo run -p nosi-news -- --out news-desktop.png
-# кадр: 460 (6 узлов сцены) → news-desktop.png
+cargo test                        # 15 тестов: камера, culling, LOD, хит-тест, рендер, шрифт
+cargo run -p nosi-news -- --out canvas.png                            # полный рендер (zoom 1.0)
+cargo run -p nosi-news -- --out overview.png --zoom 0.12 --pan -20 -40  # обзор: LOD-плашки + миникарта
 ```
+
+`кадр 640x400 @ zoom 1.00: видно 8 из 11 узлов` — это frustum culling в действии
+(далёкие зоны не доходят до растеризации; на обзоре `zoom 0.12` видно 10 из 11).
 
 ## Как это связано со стеком
 
@@ -45,8 +58,11 @@ cargo run -p nosi-news -- --out news-desktop.png
 
 ## Дорожная карта
 
-- [x] рендер сцены в PNG (headless, CI-friendly), 5×7 шрифт, дельта текста
-- [ ] **живое окно**: `minifb`/`winit` backend (feature), 60 fps, ввод мышь/клавиатура
+- [x] **M1**: рендер сцены в PNG (headless, CI-friendly), 5×7 шрифт, дельта текста
+- [x] **M2 (ядро)**: бесконечный холст (i64), камера pan/zoom-under-cursor, frustum culling,
+      semantic LOD (Full/Compact/Badge), хит-тест с учётом зума, миникарта, HUD;
+      тесты: roundtrip трансформаций на zoom 0.05…8, culling 1000 узлов
+- [ ] **M2 (окно)**: `minifb`/`winit` backend (feature), 60 fps, ввод мышь/клавиатура
 - [ ] **оконный менеджер**: перетаскивание (drag → `set_pos`), фокус, z-order, титлбары
 - [ ] **связка с демоном**: сцена приходит капсулами `SCHEMA_SCENE` из `nosi-tund`,
       события уходят капсулами обратно (L3-права на каждый поток)

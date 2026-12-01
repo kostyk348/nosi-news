@@ -3,8 +3,9 @@ name = "nosi-news"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "NeWS desktop for N-OSI: scene renderer, window shell, DE prototype"
+description = "NeWS desktop demo binary: renders the N-OSI infinite canvas to PNG"
 
 [dependencies]
 nosi-l5-surface = { path = "../nosi-l5-surface" }
-png = "0.17"
+nosi-news-core = { path = "../nosi-news-core" }
+nosi-news-render = { path = "../nosi-news-render" }

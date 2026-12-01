@@ -1,8 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/nosi-l5-surface", "crates/nosi-news"]
+members = [
+    "crates/nosi-l5-surface",
+    "crates/nosi-news-core",
+    "crates/nosi-news-render",
+    "crates/nosi-news",
+]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
