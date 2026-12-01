@@ -125,6 +125,9 @@ fn pipe() -> (OwnedFd, OwnedFd) {
     unsafe {
         let mut fds = [0i32; 2];
         assert_eq!(libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC), 0, "pipe2");
+        // read-конец неблокирующий: тест не может висеть на чтении
+        let flags = libc::fcntl(fds[0], libc::F_GETFL);
+        libc::fcntl(fds[0], libc::F_SETFL, flags | libc::O_NONBLOCK);
         (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]))
     }
 }
@@ -141,9 +144,11 @@ fn pump_until(
         if ok(app) {
             return true;
         }
-        if queue.blocking_dispatch(app).is_err() {
+        // неблокирующий опрос: deadline обязан соблюдаться, иначе тест виснет
+        if queue.dispatch_pending(app).is_err() {
             return ok(app);
         }
+        std::thread::sleep(Duration::from_millis(2));
     }
     ok(app)
 }
@@ -190,9 +195,27 @@ fn clipboard_selection_is_delivered_between_clients() {
         conn.flush().expect("flush receive");
         drop(write_end);
 
+        // читаем с дедлайном: pipe не должен вешать тест
         let mut data = Vec::new();
         let mut f = std::fs::File::from(read_end);
-        f.read_to_end(&mut data).expect("read clipboard");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut buf = [0u8; 256];
+        while Instant::now() < deadline {
+            match f.read(&mut buf) {
+                Ok(0) => break, // EOF: владелец закрыл дескриптор
+                Ok(n) => {
+                    data.extend_from_slice(&buf[..n]);
+                    if data.len() > 64 {
+                        break;
+                    }
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(2))
+                }
+                Err(_) => break,
+            }
+            let _ = pump_until(&mut queue, &mut app, 0, |_| false);
+        }
         done_tx.send(String::from_utf8_lossy(&data).to_string()).unwrap();
         let _ = pump_until(&mut queue, &mut app, 2, |a| a.sent_payload);
     });
