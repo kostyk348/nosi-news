@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
+use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
@@ -24,6 +25,9 @@ use wayland_protocols::xdg::shell::server::{
     xdg_toplevel::{self, XdgToplevel}, xdg_wm_base::{self, XdgWmBase},
 };
 use wayland_server::protocol::wl_output::{self, WlOutput};
+use wayland_server::protocol::wl_keyboard::{self, KeymapFormat, WlKeyboard};
+use wayland_server::protocol::wl_pointer::{self, WlPointer};
+use wayland_server::protocol::wl_seat::{self, WlSeat};
 use wayland_server::{Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource, WEnum};
 
 use nosi_l5_surface::SceneGraph;
@@ -33,6 +37,7 @@ pub const COMPOSITOR_VERSION: u32 = 4;
 pub const SHM_VERSION: u32 = 1;
 pub const WM_BASE_VERSION: u32 = 1;
 pub const OUTPUT_VERSION: u32 = 4;
+pub const SEAT_VERSION: u32 = 7;
 /// Логический размер выхода (экран seat'а); в реальной сессии — из DRM-режима.
 pub const SCREEN_W: i32 = 1920;
 pub const SCREEN_H: i32 = 1080;
@@ -67,11 +72,23 @@ pub struct State {
     surfaces: HashMap<u32, u32>,
     next_node: u32,
     serial: u32,
+    keyboards: Vec<WlKeyboard>,
+    pointers: Vec<WlPointer>,
+    last_surface: Option<WlSurface>,
 }
 
 impl State {
     pub fn new() -> Self {
-        Self { scene: SceneGraph::new(), portals: Portals::new(), surfaces: HashMap::new(), next_node: 1000, serial: 0 }
+        Self {
+            scene: SceneGraph::new(),
+            portals: Portals::new(),
+            surfaces: HashMap::new(),
+            next_node: 1000,
+            serial: 0,
+            keyboards: Vec::new(),
+            pointers: Vec::new(),
+            last_surface: None,
+        }
     }
 
     pub fn surface_count(&self) -> usize {
@@ -171,7 +188,7 @@ impl Dispatch<WlCompositor, ()> for State {
         match request {
             wl_compositor::Request::CreateSurface { id } => {
                 let node = state.create_node();
-                data_init.init(
+                let surf = data_init.init(
                     id,
                     SurfaceData {
                         node,
@@ -181,6 +198,7 @@ impl Dispatch<WlCompositor, ()> for State {
                         configured: std::sync::atomic::AtomicBool::new(false),
                     },
                 );
+                state.last_surface = Some(surf);
             }
             wl_compositor::Request::CreateRegion { id } => {
                 data_init.init(id, ());
@@ -514,9 +532,82 @@ impl Dispatch<WlOutput, ()> for State {
     }
 }
 
+
+// ---------- wl_seat: клавиатура и указатель ----------
+
+impl GlobalDispatch<WlSeat, ()> for State {
+    fn bind(
+        _state: &mut Self,
+        _handle: &DisplayHandle,
+        _client: &Client,
+        resource: New<WlSeat>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let seat = data_init.init(resource, ());
+        seat.capabilities(wl_seat::Capability::Pointer | wl_seat::Capability::Keyboard);
+        seat.name("seat0".to_string());
+    }
+}
+
+impl Dispatch<WlSeat, ()> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        _resource: &WlSeat,
+        request: wl_seat::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_seat::Request::GetPointer { id } => {
+                let pointer = data_init.init(id, ());
+                state.pointers.push(pointer);
+            }
+            wl_seat::Request::GetKeyboard { id } => {
+                let keyboard = data_init.init(id, ());
+                if let Some((fd, size)) = keymap_fd() {
+                    keyboard.keymap(KeymapFormat::XkbV1, fd.as_fd(), size);
+                }
+                keyboard.repeat_info(25, 250);
+                state.keyboards.push(keyboard);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlKeyboard, ()> for State {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlKeyboard,
+        _request: wl_keyboard::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlPointer, ()> for State {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlPointer,
+        _request: wl_pointer::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
 pub struct Host {
     display: Display<State>,
     pub state: State,
+    started: std::time::Instant,
 }
 
 impl Host {
@@ -527,7 +618,8 @@ impl Host {
         handle.create_global::<State, WlShm, ()>(SHM_VERSION, ());
         handle.create_global::<State, XdgWmBase, ()>(WM_BASE_VERSION, ());
         handle.create_global::<State, WlOutput, ()>(OUTPUT_VERSION, ());
-        Ok(Self { display, state: State::new() })
+        handle.create_global::<State, WlSeat, ()>(SEAT_VERSION, ());
+        Ok(Self { display, state: State::new(), started: std::time::Instant::now() })
     }
 
     pub fn insert_client(&mut self, stream: UnixStream) -> Result<(), HostError> {
@@ -547,6 +639,75 @@ impl Host {
         Ok(n)
     }
 
+    /// Клавиатура от нашего seat'а → клиентским клавиатурам.
+    /// `code` — evdev; по протоколу клавиша в событии = evdev + 8.
+    pub fn inject_key(&mut self, code: u16, down: bool) -> usize {
+        let serial = self.state.next_serial();
+        let time = self.uptime_ms() as u32;
+        let st = if down {
+            wl_keyboard::KeyState::Pressed
+        } else {
+            wl_keyboard::KeyState::Released
+        };
+        let surface = self.state.last_surface.clone();
+        let mut n = 0;
+        for kb in &self.state.keyboards {
+            if let Some(s) = &surface {
+                kb.enter(serial, s, Vec::new());
+            }
+            kb.key(serial, time, code as u32 + 8, st);
+            n += 1;
+        }
+        n
+    }
+
+    /// Модификаторы (depressed/latched/locked/group) — xkb-индексы.
+    pub fn inject_modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) -> usize {
+        let serial = self.state.next_serial();
+        let n = self.state.keyboards.len();
+        for kb in &self.state.keyboards {
+            kb.modifiers(serial, depressed, latched, locked, group);
+        }
+        n
+    }
+
+    /// Указатель: движение в мировых координатах.
+    pub fn inject_pointer(&mut self, x: f64, y: f64) -> usize {
+        let time = self.uptime_ms() as u32;
+        let surface = self.state.last_surface.clone();
+        let serial = self.state.next_serial();
+        let mut n = 0;
+        for p in &self.state.pointers {
+            if let Some(s) = &surface {
+                p.enter(serial, s, x, y);
+            }
+            p.motion(time, x, y);
+            n += 1;
+        }
+        n
+    }
+
+    /// Кнопка мыши по evdev-коду (0x110 — левая, 0x111 — правая).
+    pub fn inject_button(&mut self, code: u16, down: bool) -> usize {
+        let serial = self.state.next_serial();
+        let time = self.uptime_ms() as u32;
+        let st = if down {
+            wl_pointer::ButtonState::Pressed
+        } else {
+            wl_pointer::ButtonState::Released
+        };
+        let mut n = 0;
+        for p in &self.state.pointers {
+            p.button(serial, time, code as u32, st);
+            n += 1;
+        }
+        n
+    }
+
+    fn uptime_ms(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+
     pub fn pump_until(&mut self, max_iters: usize, mut done: impl FnMut(&State) -> bool) -> bool {
         for _ in 0..max_iters {
             if done(&self.state) {
@@ -556,6 +717,42 @@ impl Host {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         done(&self.state)
+    }
+}
+
+/// Полный XKB-keymap из xkbcommon → memfd: клиент получает готовую раскладку
+/// и сам разбирает коды в символы (так делают все композиторы).
+pub fn keymap_fd() -> Option<(std::os::fd::OwnedFd, u32)> {
+    use std::io::Write;
+    use std::os::fd::FromRawFd;
+
+    let ctx = xkbcommon::xkb::Context::new(xkbcommon::xkb::CONTEXT_NO_FLAGS);
+    let keymap = xkbcommon::xkb::Keymap::new_from_names(
+        &ctx,
+        "",
+        "",
+        "us",
+        "",
+        None,
+        xkbcommon::xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )?;
+    let text = keymap.get_as_string(xkbcommon::xkb::KEYMAP_FORMAT_TEXT_V1);
+    let bytes = text.as_bytes();
+    unsafe {
+        let name = b"nosi-keymap\0";
+        let fd = libc::memfd_create(name.as_ptr() as *const libc::c_char, libc::MFD_CLOEXEC);
+        if fd < 0 {
+            return None;
+        }
+        if libc::ftruncate(fd, bytes.len() as libc::off_t) != 0 {
+            libc::close(fd);
+            return None;
+        }
+        let mut file = std::fs::File::from_raw_fd(fd);
+        if file.write_all(bytes).is_err() {
+            return None;
+        }
+        Some((std::os::fd::OwnedFd::from(file), bytes.len() as u32))
     }
 }
 

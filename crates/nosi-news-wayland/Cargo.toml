@@ -14,6 +14,8 @@ wayland-server = "0.31"
 wayland-protocols = { version = "0.31", features = ["server", "client"] }
 wayland-backend = "0.3"
 memmap2 = "0.9"
+xkbcommon = "0.8"
+libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 wayland-client = "0.31"
