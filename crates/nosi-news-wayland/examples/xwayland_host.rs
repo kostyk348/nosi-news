@@ -36,6 +36,17 @@ fn main() {
         if now != last {
             println!("surfaces={} portals={}", now.0, now.1);
             last = now;
+            // первый кадр чужого окна — сохраняем как доказательство
+            if now.1 > 0 {
+                if let Some(node) = host.state.portals.node_ids().first().copied() {
+                    if let Some(surf) = host.state.portals.get(node) {
+                        let path = std::path::Path::new("portal-window.png");
+                        if nosi_news_render::save_rgba_png(path, surf.w, surf.h, &surf.rgba).is_ok() {
+                            println!("saved {}x{} -> {}", surf.w, surf.h, path.display());
+                        }
+                    }
+                }
+            }
         }
         std::thread::sleep(Duration::from_millis(2));
     }

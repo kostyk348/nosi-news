@@ -30,6 +30,18 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
+/// Сохранить произвольный RGBA-буфер в PNG (пиксели чужого окна из портала).
+pub fn save_rgba_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> std::io::Result<()> {
+    let file = std::fs::File::create(path)?;
+    let wtr = std::io::BufWriter::new(file);
+    let mut enc = png::Encoder::new(wtr, w, h);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header()?;
+    writer.write_image_data(rgba)?;
+    Ok(())
+}
+
 impl Frame {
     pub fn new(w: u32, h: u32) -> Self {
         let mut rgba = Vec::with_capacity((w * h * 4) as usize);

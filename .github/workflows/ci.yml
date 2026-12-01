@@ -64,8 +64,17 @@ jobs:
           sleep 3
           wait $HOST || true
           cat host.log
+          test -f portal-window.png || { echo "портал не сохранил кадр"; exit 1; }
           grep -qE "FINAL surfaces=[1-9]" host.log || {
             echo "Xwayland подключился, но окон в нашей сцене нет"
             cat xwayland.log
             exit 1
           }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xwayland-window
+          path: |
+            portal-window.png
+            host.log
+            xwayland.log
