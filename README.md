@@ -41,7 +41,7 @@ CI-задача `xwayland-e2e` поднимает Xwayland поверх наше
 | `nosi-news-render::portal` | Portal-узлы: пиксельная поверхность (чужое окно/видео) внутри сцены |
 | `nosi-news-core::keys` | клавиатура: коды, модификаторы, раскладки EN/RU, реестр биндингов |
 | `nosi-news-display` | seat: DRM/KMS, evdev, VT (Linux), заглушка на прочих ОС |
-| `nosi-news-wayland` | Wayland-эндпоинт: `wl_compositor`, `wl_shm`, `xdg_shell`, `wl_output`, `wl_seat` (Linux) |
+| `nosi-news-wayland` | Wayland-эндпоинт: `wl_compositor`, `wl_shm`, `xdg_shell`, `wl_output`, `wl_seat`, `wl_data_device_manager` (Linux) |
 | `nosi-news` | демо-бинарь: сцена → кадр (`--out`, `--zoom`, `--pan`, `--wm-demo`, `--probe`) |
 | `nosi-l5-surface` (vendored) | SoA `SceneGraph` из стека n-osi; здесь координаты расширены до i64 |
 

@@ -43,7 +43,7 @@
 | Ввод: клавиатура, раскладки | xkbcommon | свой слой (EN/RU, биндинги) + **keymap клиентам через wl_seat** | ✅ для приложений; IME — P4 |
 | Фокус, «клик по чужому окну не отдаёт ввод» | есть | per-app фокус в `SceneServer` | ✅ |
 | Права на окно (кто может двигать) | нет (X11 всё можно) | владелец узла, `Denied` fail-closed | ✅ |
-| Буфер обмена | `CLIPBOARD` + selection | капсула `SCHEMA_CLIP` с Capability | ⬜ P3 |
+| Буфер обмена | `CLIPBOARD` + selection | **`wl_data_device_manager` работает** (e2e: A→B текст через pipe) | ✅ базово |
 | Drag & Drop между приложениями | XDND / `wl_data_device` | тот же капсульный механизм | ⬜ P3 |
 | Screen capture / шаринг окна | XShm, PipeWire | `SCHEMA_FRAME` + Capability `read` на зону | ⬜ P3 |
 | Горячие клавиши / глобальные | `XGrabKey`, compositor binds | реестр биндов в WM | ⬜ P3 |

@@ -144,7 +144,7 @@ impl State {
         if let Ok(surf) = PixelSurface::new(b.w, b.h, rgba) {
             let _ = self.portals.attach(&self.scene, node, surf);
         }
-        buffer.send_event(wl_buffer::Event::Release);
+        let _ = buffer.send_event(wl_buffer::Event::Release);
     }
 }
 
@@ -714,10 +714,7 @@ impl State {
             return;
         };
         let mimes = mimes.clone();
-        let Some(client) = dev.client() else {
-            eprintln!("[clip] device has no client");
-            return;
-        };
+        let Some(client) = dev.client() else { return };
         let mimes_for_events = mimes.clone();
         match client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes }) {
             Ok(offer) => {
@@ -728,7 +725,7 @@ impl State {
                 }
                 dev.selection(Some(&offer));
             }
-            Err(e) => eprintln!("[clip] create_resource failed: {e:?}"),
+            Err(_) => {}
         }
     }
 }
@@ -745,14 +742,12 @@ impl Dispatch<WlDataDevice, ()> for State {
     ) {
         match request {
             wl_data_device::Request::SetSelection { source, serial: _ } => {
-                eprintln!("[clip] set_selection source={}", source.is_some());
                 match source {
                     Some(src) => {
                         let mimes = src
                             .data::<DataSourceData>()
                             .map(|d| d.mimes.lock().unwrap().clone())
                             .unwrap_or_default();
-                        eprintln!("[clip] set_selection: mimes={mimes:?}");
                         state.selection = Some((src, mimes));
                         let devices = state.devices.clone();
                         for dev in &devices {
@@ -778,17 +773,6 @@ struct DataOfferData {
     mimes: Vec<String>,
 }
 
-fn request_name(r: &wl_data_offer::Request) -> &'static str {
-    match r {
-        wl_data_offer::Request::Accept { .. } => "accept",
-        wl_data_offer::Request::Receive { .. } => "receive",
-        wl_data_offer::Request::Destroy => "destroy",
-        wl_data_offer::Request::Finish => "finish",
-        wl_data_offer::Request::SetActions { .. } => "set_actions",
-        _ => "other",
-    }
-}
-
 impl Dispatch<WlDataOffer, DataOfferData> for State {
     fn request(
         state: &mut Self,
@@ -799,7 +783,6 @@ impl Dispatch<WlDataOffer, DataOfferData> for State {
         _dhandle: &DisplayHandle,
         _data_init: &mut DataInit<'_, Self>,
     ) {
-        eprintln!("[clip] offer request: {:?}", request_name(&request));
         match request {
             wl_data_offer::Request::Accept { mime_type, .. } => {
                 // запомненный mime проверяем при receive
@@ -807,14 +790,12 @@ impl Dispatch<WlDataOffer, DataOfferData> for State {
                 let _ = data;
             }
             wl_data_offer::Request::Receive { mime_type, fd } => {
-                eprintln!("[clip] receive mime={mime_type} sel={}", state.selection.is_some());
                 let Some((src, mimes)) = state.selection.as_ref() else { return };
                 if !mimes.iter().any(|m| m == &mime_type) {
                     return;
                 }
                 // просим владельца записать данные прямо в переданный дескриптор
-                let r = src.send(mime_type, fd.as_fd());
-                eprintln!("[clip] forwarded to source: {r:?}");
+                let _ = src.send(mime_type, fd.as_fd());
             }
             wl_data_offer::Request::Destroy | wl_data_offer::Request::Finish => {}
             _ => {}
