@@ -53,7 +53,7 @@
 | VT-переключение, консоль | есть | `KD_GRAPHICS` + `VT_RELDISP` | ⬜ P2 |
 | Блокировка экрана / сессия | logind + PAM | D-Bus `org.freedesktop.login1` | ⬜ P4 |
 | Приложения X11 | нативно | Portal-узел готов (композиция буфера); нужен протокол моста | 🟡 пиксель есть, протокол — P5 |
-| Приложения Wayland | нативно | **работает `wl_compositor`+`wl_shm`**: буфер клиента → Portal-узел (e2e в CI) | ✅ шаг 1; нужен `xdg_shell`/`wl_seat` |
+| Приложения Wayland | нативно | `wl_compositor`+`wl_shm`+`xdg_shell`+`wl_output`: toplevel с configure и пикселями (2 e2e в CI) | ✅ шаги 1–2; нужен `wl_seat` |
 | GPU: EGL/GLES, видео-дека | есть | GBM + EGL + VA-API, узлы с `content_ref` на текстуру | ⬜ P6 |
 | HDR, VRR, 10 бит/цвет | есть | DRM-плоскости + цветовые свойства | ⬜ P6 |
 | Accessibility (AT-SPI), экранный диктор | есть | семантическая сцена — идеальная база, нужен мост | ⬜ P6 |
@@ -104,8 +104,10 @@ event-устройствам), `--seat` в бинаре (ввод → WM → к�
 **P4 — сессия.** logind/PAM, блокировка, IME, доступность (AT-SPI-мост к сцене).
 Приёмка: `loginctl` видит сессию, блокировка по таймауту, кириллица/латиница/IME.
 
-**P5 — совместимость.** Portal-узлы + мост X11/Wayland (XWayland требует
-Wayland-эндпоинта — реализуем минимальный набор `wl_compositor`/`xdg_shell`).
+**P5 — совместимость.** Portal-узлы + мост X11/Wayland.
+Сделано: `wl_compositor`, `wl_shm`, `xdg_shell`, `wl_output` — с e2e-тестами на реальном
+`wayland-client` (toplevel: configure → ack → пиксели в сцене).
+Осталось: `wl_seat` (клавиатура/мышь + keymap), `wl_data_device`, старт Xwayland.
 Приёмка: Firefox/терминал запускаются и получают ввод.
 
 **P6 — графика.** GBM+EGL, видео-дека, HDR/VRR, 10 бит.
