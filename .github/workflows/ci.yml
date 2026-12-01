@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: deps for Xwayland
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev xwayland x11-utils x11-apps xauth
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev xwayland x11-utils x11-apps xauth libegl1 libgl1 libglx-mesa0
       - name: build wayland host
         run: cargo build -p nosi-news-wayland --example xwayland_host
       - name: Xwayland talks to our endpoint
