@@ -140,7 +140,7 @@ pub fn draw_desktop_chrome(f: &mut Frame, hud: &Hud) {
     f.rect(0, 39, w, 1, LINE);
 
     // бренд
-    let brand = TextStyle::display(18.0, TEXT).tracking(1.6);
+    let brand = TextStyle::display(16.0, TEXT).tracking(1.2);
     typeface::draw(f, 14, 7, "N-OSI // NEWS", &brand);
     let bw = typeface::measure("N-OSI // NEWS", &brand) as i32;
     f.rect(14 + bw + 12, 11, 1, 16, LINE);
@@ -250,8 +250,24 @@ pub fn render_scene_ordered(
                 use crate::typeface::{self, TextStyle};
                 let sh2 = ((34.0 * cam.zoom).round() as i32).max(14);
                 let title_h = ((13.0 * cam.zoom).round() as i32).max(9);
-                // минимальная ширина плиты: не «скобка», а панель
-                let sw = sw.max((132.0 * cam.zoom).round() as i32);
+                // текст масштабируется вместе с камерой, плита — по ширине текста
+                let fs = (11.0 * cam.zoom as f32).clamp(8.0, 26.0);
+                let full_probe: String = scene.texts[i].to_uppercase();
+                let (head_p, rest_p) = match full_probe.split_once(' ') {
+                    Some((h, r)) => (h.to_string(), r.to_string()),
+                    None => (full_probe.clone(), String::new()),
+                };
+                let need = {
+                    let hw = typeface::measure(
+                        &head_p,
+                        &TextStyle::mono(fs * 0.9, TEXT)
+                            .weight(crate::typeface::Weight::Bold)
+                            .tracking(0.6),
+                    );
+                    let rw = typeface::measure(&rest_p, &TextStyle::mono(fs, MINT));
+                    (hw.max(rw).ceil() as i32) + 30
+                };
+                let sw = sw.max(need).max((132.0 * cam.zoom).round() as i32);
                 // плита
                 f.rect(sx, sy, sw, sh2, PANEL);
                 f.rect(sx, sy, sw, title_h, PANEL_DARK);
@@ -287,7 +303,9 @@ pub fn render_scene_ordered(
                         sx + 9,
                         sy + (title_h - 8).max(1) / 2 + 1,
                         &head,
-                        &TextStyle::display(9.0, TEXT).tracking(0.8),
+                        &TextStyle::mono(fs * 0.9, TEXT)
+                            .weight(crate::typeface::Weight::Bold)
+                            .tracking(0.6),
                     );
                 }
                 if sh2 >= 26 && !rest.is_empty() && sw >= 60 {
@@ -296,7 +314,7 @@ pub fn render_scene_ordered(
                         sx + 9,
                         sy + title_h + 4,
                         &rest,
-                        &TextStyle::mono(11.0, MINT),
+                        &TextStyle::mono(fs, MINT),
                     );
                 }
             }

@@ -65,7 +65,7 @@ pub const SETS: [FontSet; 4] = [
 ];
 
 /// Активный набор (индекс в `SETS`).
-pub const ACTIVE: usize = 1; // Plex Mono + Russo One (выбор пользователя)
+pub const ACTIVE: usize = 1; // Stalinist One + PT Mono (выбор пользователя)
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
