@@ -150,63 +150,90 @@ fn main() {
     );
 }
 
-/// Живое окно 60 fps: камера мышью, перетаскивание окон, зум колесом.
+/// Живое окно 60 fps через платформенный `SeatBackend` (Windows/macOS/Linux-X11).
+/// Один и тот же цикл обрабатывает ввод, WM и рендер — ОС знает только бэкенд.
 #[cfg(feature = "window")]
 fn run_window(mut scene: SceneGraph) {
-    use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
+    use nosi_news_display::map::{Btn, RawInput};
+    use nosi_news_display::seat::{MinifbSeat, SeatBackend};
+    use nosi_news_display::SeatMode;
+
+    let mut seat = match MinifbSeat::open(
+        "N-OSI · NeWS desktop",
+        SeatMode { width: 960, height: 600 },
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            return;
+        }
+    };
     let mut cam = Camera::default();
     let mut wm = Wm::new();
-    let (mut w, mut h) = (960usize, 600usize);
-    let mut win = Window::new("N-OSI · NeWS desktop", w, h, WindowOptions { resize: true, ..Default::default() })
-        .expect("окно: нужен дисплей");
-    // ~60 Гц: ограничение частоты цикла
-    win.limit_update_rate(Some(std::time::Duration::from_micros(16_600)));
-    let mut last_left = false;
+    let mut kb = nosi_news_core::keys::Keyboard::new();
+    let (mut cx, mut cy) = (480i32, 300i32);
+    let mut left = false;
     let t0 = std::time::Instant::now();
-    while win.is_open() && !win.is_key_down(Key::Escape) {
-        let (nw, nh) = win.get_size();
-        w = nw.max(320);
-        h = nh.max(200);
-        let now = t0.elapsed().as_millis() as u64;
-        if let Some((mx, my)) = win.get_mouse_pos(MouseMode::Discard) {
-            let (sx, sy) = (mx as i32, my as i32);
-            let left = win.get_mouse_down(MouseButton::Left);
-            if left && !last_left {
-                wm.pointer_down(&scene, &cam, sx, sy);
-            }
-            if left && last_left {
-                let _ = wm.pointer_move(&mut scene, &mut cam, sx, sy, now);
-            }
-            if !left && last_left {
-                let _ = wm.pointer_up(&mut scene);
-            }
-            last_left = left;
-            if let Some((_, dy)) = win.get_scroll_wheel() {
-                let _ = wm.wheel(&mut cam, sx, sy, dy as f64);
+    let mut first = true;
+
+    while !seat.close_requested() {
+        let (w, h) = seat.size();
+        for ev in seat.poll() {
+            match ev {
+                RawInput::Rel(r) => {
+                    cx = (cx + r.dx).clamp(0, w as i32 - 1);
+                    cy = (cy + r.dy).clamp(0, h as i32 - 1);
+                }
+                RawInput::Btn { btn: Btn::Left, down: true } => {
+                    wm.pointer_down(&scene, &cam, cx, cy);
+                    left = true;
+                }
+                RawInput::Btn { btn: Btn::Left, down: false } => {
+                    let _ = wm.pointer_up(&mut scene);
+                    left = false;
+                }
+                RawInput::Btn { btn: Btn::WheelUp, .. } => {
+                    let _ = wm.wheel(&mut cam, cx, cy, 1.0);
+                }
+                RawInput::Btn { btn: Btn::WheelDown, .. } => {
+                    let _ = wm.wheel(&mut cam, cx, cy, -1.0);
+                }
+                RawInput::Key { code, down } => {
+                    let _ = kb.feed(code, down, false);
+                }
+                _ => {}
             }
         }
-        if win.is_key_pressed(Key::Home, KeyRepeat::No) {
-            cam = Camera::default();
+        if left {
+            let now = t0.elapsed().as_millis() as u64;
+            let _ = wm.pointer_move(&mut scene, &mut cam, cx, cy, now);
         }
-        let mut f = Frame::new(w as u32, h as u32);
+
+        let mut f = Frame::new(w, h);
         let hud = Hud {
             title: "NOSI NEWS DESKTOP",
             node: "NODE 3475F98BD59FCFC",
             peers: 3,
-            channel: "ETH",
-            status: "CAPABILITIES OK",
+            channel: "SEAT:MINIFB",
+            status: "CROSS-PLATFORM",
         };
         draw_desktop_chrome(&mut f, &hud);
         let order = wm.render_order(&scene);
         let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
         draw_minimap(&mut f, &scene, &cam);
-        let mut buf = vec![0u32; w * h];
-        for (i, px) in buf.iter_mut().enumerate() {
-            let o = i * 4;
-            *px = ((f.rgba[o] as u32) << 16) | ((f.rgba[o + 1] as u32) << 8) | (f.rgba[o + 2] as u32);
+        f.cursor(cx, cy);
+        if let Err(e) = seat.present(&f.rgba) {
+            eprintln!("кадр: {e}");
+            break;
         }
-        win.update_with_buffer(&buf, w, h).expect("кадр");
+        if first {
+            first = false;
+            println!("seat: {} {}x{}, кадр показан", seat.name(), w, h);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(16));
     }
+    println!("seat закрыт: {} кадров показано", t0.elapsed().as_secs());
+
 }
 
 /// Замер горячего пути: отсечение + LOD + растеризация в 1920x1080.

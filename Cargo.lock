@@ -509,6 +509,7 @@ dependencies = [
  "drm",
  "evdev",
  "libc",
+ "minifb",
 ]
 
 [[package]]

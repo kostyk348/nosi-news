@@ -288,3 +288,26 @@ impl InputHub {
         }
     }
 }
+
+impl crate::seat::SeatBackend for DrmSeat {
+    fn name(&self) -> &str {
+        "drm"
+    }
+
+    fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn present(&mut self, rgba: &[u8]) -> Result<(), String> {
+        // KMS ждёт XRGB8888: переставляем байты
+        let mut xrgb = Vec::with_capacity(rgba.len());
+        for px in rgba.chunks_exact(4) {
+            xrgb.extend_from_slice(&[px[2], px[1], px[0], 0xFF]);
+        }
+        DrmSeat::present(self, &xrgb)
+    }
+
+    fn poll(&mut self) -> Vec<RawInput> {
+        Vec::new() // ввод в Linux-сессии собирает InputHub (evdev)
+    }
+}

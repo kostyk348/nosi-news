@@ -35,6 +35,14 @@ cargo run -p nosi-news --features session -- --session
 CI-задача `xwayland-e2e` поднимает Xwayland поверх нашего сокета, запускает `xdpyinfo`
 и `xeyes`, и проверяет, что окно доехало до сцены (`surfaces=2 portals=1`).
 
+## Переносимость
+
+Ядро (сцена, WM, рендер, протокол приложений, репликация) не зависит от ОС — 47 тестов на Windows.
+От платформы зависит только `SeatBackend` (экран + ввод): DRM/evdev на Linux, окно minifb на
+Windows/macOS, `NullSeat` в CI. Подробности: [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
+
+![seat](docs/screenshot-seat-crossplatform.png)
+
 ## Замена X11/Wayland
 
 Что уже закрыто, чего не хватает и в каком порядке это делается — документ

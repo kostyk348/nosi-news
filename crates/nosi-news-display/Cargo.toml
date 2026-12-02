@@ -6,6 +6,11 @@ license.workspace = true
 description = "Seat для NeWS-десктопа: DRM/KMS вывод, evdev ввод, VT (Linux); заглушка на прочих ОС"
 
 [dependencies]
+minifb = { version = "0.25", optional = true }
+
+[features]
+default = []
+window = ["dep:minifb"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 drm = "0.11"

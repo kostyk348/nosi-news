@@ -15,5 +15,5 @@ minifb = { version = "0.25", optional = true }
 
 [features]
 default = []
-window = ["dep:minifb"]
+window = ["dep:minifb", "nosi-news-display/window"]
 session = ["dep:nosi-news-wayland"]
