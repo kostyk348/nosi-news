@@ -15,7 +15,7 @@ One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · 
 [![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#compatibility)
 [![tests](https://img.shields.io/badge/tests-65%20passing-3fa66a.svg)](#quick-start)
 
-[Русский](README.md) · [English](README.en.md)
+[Site](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
 
 </div>
 
@@ -172,6 +172,7 @@ for status. Rule: 60/30/10 areas and at most three chromatic colours per screen.
 | Windows bridge (capture) | input forwarding into captured windows |
 | configurable shell, notifications, sound | sound on Linux, launcher |
 | remote screen over UDP | N-OSI transport with signing and capabilities |
+| X11 parity: **17 / 28** (5 partial, 6 missing) | DRM on TTY, GPU, IME, accessibility |
 
 ## License
 

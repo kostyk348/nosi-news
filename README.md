@@ -15,7 +15,7 @@
 [![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#совместимость)
 [![tests](https://img.shields.io/badge/tests-65%20passing-3fa66a.svg)](#быстрый-старт)
 
-[Русский](README.md) · [English](README.en.md)
+[Сайт](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
 
 </div>
 
@@ -172,6 +172,7 @@ dock: Some(( height: 44, items: [ "ТЕРМИНАЛ", "СХЕМЫ", "ТЕЛЕМ�
 | Windows-мост (захват) | проброс ввода в захваченное окно |
 | шелл из конфига, уведомления, звук | звук на Linux, лаунчер |
 | удалённый экран по UDP | транспорт N-OSI с подписью и правами |
+| паритет с X11: **17 / 28** (5 частично, 6 нет) | DRM на TTY, GPU, IME, доступность |
 
 ## Лицензия
 
