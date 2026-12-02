@@ -14,6 +14,8 @@ use nosi_news_core::{card_rect, Camera, Lod};
 
 /// Цвета интерфейса (тёмная тема N-OSI).
 pub mod portal;
+pub mod specimen;
+pub mod typeface;
 
 pub const BG: [u8; 3] = [0x0b, 0x0e, 0x13];
 pub const CARD: [u8; 3] = [0x12, 0x16, 0x1f];

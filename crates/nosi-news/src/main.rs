@@ -66,6 +66,17 @@ fn main() {
                     std::process::exit(2);
                 }
             }
+            "--type-demo" => {
+                let out = std::path::PathBuf::from("docs/type-specimen.png");
+                if std::fs::create_dir_all("docs").is_err() {
+                    let _ = std::fs::create_dir_all("docs");
+                }
+                match nosi_news_render::specimen::render_specimen(&out) {
+                    Ok(()) => println!("образец шрифтов → {}", out.display()),
+                    Err(e) => eprintln!("не смог записать образец: {e}"),
+                }
+                return;
+            }
             "--portal-demo" => {
                 portal_demo();
                 return;
