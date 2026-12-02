@@ -3,172 +3,227 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>N-OSI NeWS — сетевой десктоп-сервер</title>
-<meta name="description" content="Композитор вместо X11/Wayland: один i64-мир, окна как дельты 22 байта, X11/Wayland-приложения внутри, шелл из конфига. Rust, MIT/Apache-2.0.">
+<title>N-OSI NeWS — сетевой десктоп-сервер вместо X11 и Wayland</title>
+<meta name="description" content="Композитор поверх сетевого мира: один холст i64, окна как дельты 22 байта, X11 и Wayland-приложения внутри, шелл из конфига RON. Rust, MIT/Apache-2.0.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
+
+<div class="topbar">
   <div class="wrap">
-    <img class="logo" src="img/icon.png" alt="N-OSI NeWS">
-    <h1>N‑OSI <span class="slash">//</span> NEWS</h1>
-    <p class="lead">Сетевой десктоп-сервер и композитор вместо X11/Wayland. Один бесконечный
-      <code>i64</code>-мир, окна как дельты 22 байта, чужие приложения внутри, шелл из конфига.</p>
-    <div class="badges">
-      <span class="badge"><b>Rust</b> 2021</span>
-      <span class="badge"><b>Linux</b> · Windows</span>
-      <span class="badge">Wayland compositor</span>
-      <span class="badge">X11 · Xwayland</span>
-      <span class="badge"><b>65</b> тестов</span>
-      <span class="badge">MIT OR Apache-2.0</span>
-    </div>
+    <a class="brand" href="#"><img src="img/icon.png" alt="">N-OSI&nbsp;//&nbsp;NEWS</a>
     <nav>
       <a href="#screens">Кадры</a>
       <a href="#features">Возможности</a>
       <a href="#start">Запуск</a>
       <a href="#arch">Архитектура</a>
-      <a href="#nosi">N‑OSI</a>
-      <a href="https://github.com/kostyk348/nosi-news">GitHub →</a>
-      <a href="en.html">English</a>
+      <a href="#nosi">N-OSI</a>
+      <a href="https://github.com/kostyk348/nosi-news">GitHub</a>
     </nav>
+    <a class="lang" href="en.html">EN</a>
+  </div>
+</div>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <div class="eyebrow"><b>01</b> — сетевой десктоп</div>
+      <h1>N‑OSI <span class="sl">//</span><br>NEWS</h1>
+      <p class="lead">Композитор, у которого нет буфера кадров. <em>Мир один — холст
+        <code>i64</code></em>, окна летают по сети 22-байтными дельтами, а X11 и Wayland
+        приложения живут внутри чужой сцены.</p>
+      <div class="cta">
+        <a class="btn" href="https://github.com/kostyk348/nosi-news">Открыть репозиторий</a>
+        <a class="btn ghost" href="#screens">Смотреть кадры</a>
+      </div>
+    </div>
+    <div class="shot">
+      <div class="bar"><i></i><i></i><i></i><span>N-OSI // NEWS · ШЕЛЛ ИЗ shell.ron</span></div>
+      <img src="img/shell.png" alt="Шелл NeWS: панель, уведомления, док">
+    </div>
   </div>
 </header>
 
-<section>
-  <div class="wrap">
-    <img class="hero-img" src="img/hero.png" alt="Рабочий стол NeWS: карточки узлов, терминал, миникарта">
-  </div>
-</section>
-
 <section id="screens">
   <div class="wrap">
-    <h2>Живые кадры — из репозитория, командой</h2>
-    <div class="grid g2">
-      <figure><img class="hero-img" src="img/shell.png" alt="Шелл NeWS"><figcaption>Шелл: панель из <code>shell.ron</code>, уведомления, док</figcaption></figure>
-      <figure><img class="hero-img" src="img/view-remote.png" alt="Удалённый экран"><figcaption>Удалённый экран: мир, принятый по UDP от другого узла</figcaption></figure>
-      <figure><img class="hero-img" src="img/session-frame.png" alt="X11 в сцене"><figcaption>X11-приложение (<code>xeyes</code>) внутри нашего холста</figcaption></figure>
-      <figure><img class="hero-img" src="img/capture-bridge.png" alt="Окно Windows"><figcaption>Окно Windows как Portal-узел (GDI PrintWindow)</figcaption></figure>
+    <div class="shead">
+      <span class="num">02</span>
+      <div>
+        <h2>Кадры из репозитория</h2>
+        <p class="sub">Каждый кадр снят командой из проекта — не мокап. Открываются повторно за секунды.</p>
+      </div>
+    </div>
+    <div class="shots">
+      <figure><img src="img/shell.png" alt="Шелл"><figcaption><b>Шелл</b><span>панель из shell.ron, док, уведомления</span></figcaption></figure>
+      <figure><img src="img/view-remote.png" alt="Удалённый экран"><figcaption><b>Удалённый экран</b><span>мир принят по UDP от другого узла</span></figcaption></figure>
+      <figure><img src="img/session-frame.png" alt="X11 в сцене"><figcaption><b>X11 внутри</b><span>xeyes в нашем композиторе</span></figcaption></figure>
+      <figure><img src="img/capture-bridge.png" alt="Окно Windows"><figcaption><b>Окно Windows</b><span>GDI PrintWindow в Portal-узел</span></figcaption></figure>
     </div>
   </div>
 </section>
 
 <section id="features">
   <div class="wrap">
-    <h2>Что умеет</h2>
-    <div class="grid g3">
+    <div class="shead">
+      <span class="num">03</span>
+      <div>
+        <h2>Что умеет</h2>
+        <p class="sub">Ядро не зависит от ОС. Платформенны только бэкенд экрана и протокол приложений.</p>
+      </div>
+    </div>
+    <div class="cards">
       <div class="card">
-        <h3>Десктоп</h3>
+        <span class="k">desktop</span>
+        <h3>Один мир</h3>
         <ul>
-          <li>мир <code>i64</code>, камера pan/zoom</li>
+          <li>холст <code>i64</code>, камера pan/zoom</li>
           <li>LOD: Full → Compact → Badge</li>
-          <li>WM: фокус, z-order, перетаскивание</li>
-          <li>мультимонитор, камера на экран</li>
+          <li>фокус, z-order, перетаскивание</li>
+          <li>мультимонитор: камера на каждый экран</li>
         </ul>
       </div>
       <div class="card">
-        <h3>Ввод</h3>
+        <span class="k">input</span>
+        <h3>Весь ввод</h3>
         <ul>
           <li>физические коды, EN/RU, CapsLock</li>
-          <li>биндинги <code>Super+Esc</code>, <code>Alt+Tab</code></li>
+          <li><code>Super+Esc</code>, <code>Alt+Tab</code>, автоповтор</li>
           <li><code>wl_seat</code>: keymap, repeat, pointer</li>
-          <li>буфер обмена и DnD (e2e A→B)</li>
+          <li>буфер обмена и DnD — e2e A→B</li>
         </ul>
       </div>
       <div class="card">
-        <h3>Совместимость</h3>
+        <span class="k">apps</span>
+        <h3>Чужие приложения</h3>
         <ul>
           <li>Wayland: compositor, shm, xdg_shell</li>
-          <li>X11 через Xwayland (e2e в CI)</li>
-          <li>окна Windows в Portal-узле</li>
-          <li>ввод в чужое окно — не проброшен</li>
+          <li>X11 через Xwayland, e2e в CI</li>
+          <li>Windows: захват окна в Portal</li>
+          <li>ввод в захваченное окно — ещё нет</li>
         </ul>
       </div>
     </div>
-    <div class="kpi" style="margin-top:18px">
-      <div><b>22 Б</b><span>дельта перемещения окна</span></div>
-      <div><b>24–26</b><span>дельт/с в удалённом экране</span></div>
-      <div><b>≈0.6 КБ/с</b><span>трафик движущегося окна</span></div>
-      <div><b>65</b><span>тестов, 4 CI-задачи</span></div>
+    <div class="stats">
+      <div class="stat"><b>22 Б</b><span>дельта перемещения окна</span></div>
+      <div class="stat"><b>24–26</b><span>дельт/с на удалённом экране</span></div>
+      <div class="stat"><b>0.6 КБ/с</b><span>трафик движущегося окна</span></div>
+      <div class="stat"><b>65</b><span>тестов · 4 задачи CI</span></div>
     </div>
   </div>
 </section>
 
 <section id="start">
   <div class="wrap">
-    <h2>Запуск</h2>
-<pre><span class="c"># 65 тестов, headless</span>
+    <div class="shead">
+      <span class="num">04</span>
+      <div>
+        <h2>Запуск</h2>
+        <p class="sub">Без демонов, конфигов и ручной возни: cargo run и режим.</p>
+      </div>
+    </div>
+    <div class="code">
+      <pre><span class="c"># 65 тестов, headless</span>
 cargo test
 
 <span class="c"># витринный кадр и шелл</span>
 cargo run -p nosi-news -- --hero
 cargo run -p nosi-news -- --shell-demo
 
-<span class="c"># живой десктоп в окне (любая ОС)</span>
+<span class="c"># живой десктоп в окне — любая ОС</span>
 cargo run -p nosi-news --features window -- --window
 
-<span class="c"># Wayland-сессия: Xwayland + сцена (Linux)</span>
+<span class="c"># Wayland + Xwayland одной командой</span>
 cargo run -p nosi-news -- --session
 
-<span class="c"># удалённый экран: узел A отдаёт мир, узел B смотрит</span>
-cargo run -p nosi-news -- --serve-scene 0.0.0.0:7100
-cargo run -p nosi-news -- --view 192.168.1.5:7100</pre>
-    <table>
-      <tr><th>Режим</th><th>Что делает</th></tr>
-      <tr><td><code>--window</code></td><td>живой десктоп в окне minifb: панорама, зум, drag</td></tr>
-      <tr><td><code>--session</code></td><td>Wayland-эндпоинт + Xwayland + сцена одной командой</td></tr>
-      <tr><td><code>--seat</code></td><td>DRM/KMS на TTY (Linux, root) — код есть, на железе не проверялся</td></tr>
-      <tr><td><code>--shell-check</code></td><td>проверка <code>shell.ron</code> с предупреждениями</td></tr>
-      <tr><td><code>--serve-scene</code> / <code>--view</code></td><td>раздать и принять мир по UDP</td></tr>
-    </table>
+<span class="c"># монитор у другого человека</span>
+cargo run -p nosi-news -- <span class="p">--serve-scene</span> 0.0.0.0:7100
+cargo run -p nosi-news -- <span class="p">--view</span> 192.168.1.5:7100</pre>
+      <div class="side">
+        <h3>Режимы</h3>
+        <p><code>--window</code> — живой стол в окне: панорама, зум, drag.</p>
+        <p><code>--session</code> — Wayland-эндпоинт, Xwayland и сцена вместе.</p>
+        <p><code>--seat</code> — DRM/KMS на TTY (Linux, root). Код есть; на живом экране
+          <span style="color:var(--danger)">не проверялся</span>.</p>
+        <p><code>--shell-check</code> — проверка конфига шелла с предупреждениями.</p>
+      </div>
+    </div>
   </div>
 </section>
 
 <section id="arch">
   <div class="wrap">
-    <h2>Архитектура</h2>
-<pre>nosi-news-core      мир i64 · камера · LOD · отсечение · WM · клавиатура · выходы
+    <div class="shead">
+      <span class="num">05</span>
+      <div>
+        <h2>Как устроено</h2>
+        <p class="sub">Восемь крейтов, один бинарь. Границы проходят по «кто зависит от ОС».</p>
+      </div>
+    </div>
+    <div class="code">
+      <pre>nosi-news-core      мир i64 · камера · LOD · отсечение · WM · клавиатура · выходы
 nosi-news-render    RGBA-рендер · TTF-шрифты · Portal-пиксели · миникарта · CRT
-nosi-news-proto     протокол приложений (окна, ввод, владение) · поток сцены
+nosi-news-proto     протокол приложений · поток сцены (snapshot + дельты)
 nosi-shell          конфиг RON · панель · виджеты · уведомления · звук
 nosi-news-display   SeatBackend: DRM/KMS+evdev · minifb · NullSeat
 nosi-news-wayland   compositor / shm / xdg_shell / seat / data_device
 nosi-news-capture   GDI PrintWindow (Windows)
-nosi-news           бинарь: кадры, сессия, окно, мост, сервер и зритель сцены</pre>
-    <p>Ядро не зависит от ОС: платформенны только <code>SeatBackend</code> и протокол приложений.
-      Цвета — по Сандзо Ваде (1933): чёрный <code>#111314</code>, слоновая кость <code>#ebd3a2</code>
-      (12.8:1), одна сиена <code>#bb7125</code> (4.9:1).</p>
+nosi-news           бинарь: кадры · сессия · окно · мост · сервер и зритель сцены</pre>
+      <div class="side">
+        <h3>Цвет</h3>
+        <p>Палитра по Сандзо Ваде (配色事典, 1933): чёрный <code>#111314</code>,
+          слоновая кость <code>#ebd3a2</code> — 12.8:1, тёплый серый <code>#a1a39a</code> —
+          7.3:1, одна сиена <code>#bb7125</code> — 4.9:1.</p>
+        <p>Пропорция площадей 60/30/10, не больше трёх хроматических цветов.</p>
+        <p>Гарнитуры: Stalinist One и PT Mono, обе OFL, вшиты в бинарь.</p>
+      </div>
+    </div>
   </div>
 </section>
 
 <section id="nosi">
   <div class="wrap">
-    <h2>Транспорт: N‑OSI</h2>
-    <p>NeWS стоит на пятиуровневом стеке N‑OSI: адрес узла — криптоключ, действие без подписанного
-      права не проходит, приёмник нельзя переполнить по конструкции. Сцена ходит теми же капсулами,
-      что и данные.</p>
+    <div class="shead">
+      <span class="num">06</span>
+      <div>
+        <h2>Транспорт: N‑OSI</h2>
+        <p class="sub">Адрес узла — криптоключ. Действие без подписанного права не проходит.</p>
+      </div>
+    </div>
     <table>
-      <tr><th>Что</th><th>Как</th></tr>
-      <tr><td>идентичность</td><td><code>id = f(ключ)</code>, handshake подписан</td></tr>
-      <tr><td>права</td><td><code>Capability</code> L3, fail-closed</td></tr>
-      <tr><td>поток сцены</td><td><code>SCENE_DELTA</code> капсула, сходимость по <code>state_hash</code></td></tr>
-      <tr><td>носители</td><td>UDP · raw-Ethernet (EtherType 0x88B5)</td></tr>
+      <tr><th>Слой</th><th>Что даёт NeWS</th></tr>
+      <tr><td>L2 · L3</td><td>сессия на ключах, капсулы с <code>Capability</code>, fail-closed</td></tr>
+      <tr><td>L4</td><td>кредиты и ретрансмиссии — окна не «залипают» на потерях</td></tr>
+      <tr><td>L5</td><td>сцена: дельты, <code>state_hash</code>, сходимость за один раунд</td></tr>
+      <tr><td>Носители</td><td>UDP · raw-Ethernet (EtherType 0x88B5) · TUN на Linux</td></tr>
     </table>
-    <p style="margin-top:16px">Узел поднимается одной командой: <code>nosi-tund</code> на Linux и Windows,
-      страница по N‑OSI между двумя узлами проверена тестом CI.</p>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <div class="l">
-      <a href="https://github.com/kostyk348/nosi-news">GitHub: nosi-news</a>
-      <a href="https://github.com/kostyk348/n-osi">GitHub: n-osi</a>
-      <a href="https://github.com/kostyk348/nosi-news/blob/master/docs/SHELL.md">docs/SHELL.md</a>
-      <a href="https://github.com/kostyk348/nosi-news/blob/master/docs/X11-WAYLAND-REPLACEMENT.md">паритет с X11</a>
-      <a href="en.html">English</a>
+    <div class="cols">
+      <div>
+        <h4>N-OSI // NEWS</h4>
+        <p class="note">Композитор и десктоп-сервер поверх N-OSI. MIT OR Apache-2.0.
+          Шрифты SIL OFL.</p>
+      </div>
+      <div>
+        <h4>Код</h4>
+        <a href="https://github.com/kostyk348/nosi-news">nosi-news</a>
+        <a href="https://github.com/kostyk348/n-osi">n-osi</a>
+        <a href="https://github.com/kostyk348/nosi-news/blob/master/docs/SHELL.md">docs/SHELL.md</a>
+        <a href="https://github.com/kostyk348/nosi-news/blob/master/docs/X11-WAYLAND-REPLACEMENT.md">паритет с X11</a>
+      </div>
+      <div>
+        <h4>Ещё</h4>
+        <a href="en.html">English version</a>
+        <a href="https://github.com/kostyk348/nosi-news/actions">CI</a>
+        <a href="https://github.com/kostyk348/nosi-news/blob/master/docs/LINUX-SEAT.md">DRM/KMS runbook</a>
+      </div>
     </div>
-    MIT OR Apache-2.0 · шрифты SIL OFL · Stalinist One + PT Mono ·
-    <span class="tag">DRM/KMS на живом TTY не проверялся</span>
+    <div class="rule"></div>
+    <p class="note">DRM/KMS на живом TTY: <b>не проверялся</b> · ввод в захваченное окно: не пробрасывается ·
+      транспорт удалённого экрана: UDP без подписи (N-OSI — следующий шаг)</p>
   </div>
 </footer>
 </body>
