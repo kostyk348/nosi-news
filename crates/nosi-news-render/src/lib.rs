@@ -41,6 +41,28 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
+/// Вписать кадр `src` в прямоугольник `dst` (nearest-neighbor) — для
+/// мультимониторного вывода: каждый экран рендерится отдельно, потом склеивается.
+pub fn blit_scaled(dst: &mut Frame, src: &Frame, dx: i32, dy: i32, dw: i32, dh: i32) {
+    if dw <= 0 || dh <= 0 || src.w == 0 || src.h == 0 {
+        return;
+    }
+    for y in 0..dh {
+        let sy = (y as u64 * src.h as u64 / dh as u64) as u32;
+        for x in 0..dw {
+            let sx = (x as u64 * src.w as u64 / dw as u64) as u32;
+            let si = ((sy * src.w + sx) * 4) as usize;
+            let px = dx + x;
+            let py = dy + y;
+            if px < 0 || py < 0 || px >= dst.w as i32 || py >= dst.h as i32 {
+                continue;
+            }
+            let di = ((py as u32 * dst.w + px as u32) * 4) as usize;
+            dst.rgba[di..di + 4].copy_from_slice(&src.rgba[si..si + 4]);
+        }
+    }
+}
+
 /// Сохранить произвольный RGBA-буфер в PNG (пиксели чужого окна из портала).
 pub fn save_rgba_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> std::io::Result<()> {
     let file = std::fs::File::create(path)?;

@@ -71,6 +71,14 @@ fn main() {
                 capture_demo(&needle);
                 return;
             }
+            "--shell-demo" => {
+                shell_demo();
+                return;
+            }
+            "--duo" => {
+                duo_demo();
+                return;
+            }
             "--hero" => {
                 hero_frame();
                 return;
@@ -750,4 +758,88 @@ fn capture_demo(needle: &str) {
     let out = std::path::PathBuf::from("docs/capture-bridge.png");
     f.save_png(&out).expect("capture png");
     println!("мост: {source} {}×{} → {}", cap.w, cap.h, out.display());
+}
+
+/// Витрина шелла: сцена + панель из конфига + уведомления.
+fn shell_demo() {
+    use nosi_news_render::portal::{draw_portal, Portals};
+    use nosi_shell::{Level, Notification, NotificationCenter, ShellConfig, ShellState};
+
+    let mut scene = demo_scene();
+    scene.add(42, 330, 300, "ТЕРМИНАЛ X11");
+    let mut portals = Portals::new();
+    portals.attach(&scene, 42, legacy_terminal()).expect("portal");
+    let cam = Camera::new(0.0, 0.0, 1.0);
+    let wm = Wm::new();
+
+    let cfg = ShellConfig::default_config();
+    let mut notes = NotificationCenter::new(cfg.notifications.max);
+    notes.push(Notification::new("Сеть", "появился пир 0x1A2B на eth", Level::Info).at(0));
+    notes.push(Notification::new("Давление", "4.6 бар → 5.2 бар, клапан 3", Level::Warn).at(200));
+    notes.push(Notification::new("Критично", "насос 1: вибрация 7.9 мм/с", Level::Critical).at(400));
+
+    let st = ShellState {
+        node: "NODE 3475F98BD59FCFC".into(),
+        peers: 3,
+        medium: "eth".into(),
+        loss_pct: 0.4,
+        clock: "04:20".into(),
+    };
+
+    let mut f = Frame::new(1280, 720);
+    let order = wm.render_order(&scene);
+    let _ = render_scene_ordered(&mut f, &scene, &cam, &order, None);
+    let _ = draw_portal(&mut f, &scene, &cam, &portals, 42);
+    draw_minimap(&mut f, &scene, &cam);
+    let n = nosi_shell::render_shell(&mut f, &cfg, &st, &notes, 1_500);
+    nosi_news_render::draw_status_bar(
+        &mut f,
+        "SHELL: shell.ron · УВЕДОМЛЕНИЙ N · ВВОД: KEYMAP OK · ЗВУК: СИСТЕМНЫЙ",
+    );
+    nosi_news_render::scanlines(&mut f);
+    nosi_news_render::vignette(&mut f);
+    let out = std::path::PathBuf::from("docs/shell.png");
+    f.save_png(&out).expect("shell png");
+    println!("шелл: уведомлений {n} → {}", out.display());
+}
+
+/// Мультимонитор: два выхода как прямоугольники мира, каждый со своей камерой.
+fn duo_demo() {
+    use nosi_news_core::output::{Layout, Output};
+
+    let mut scene = SceneGraph::new();
+    scene.add(1, 40, 60, "ЛЕВЫЙ МОНИТОР: НАСОС 1");
+    scene.add(2, 40, 140, "ДАВЛЕНИЕ 4.6 БАР");
+    scene.add(3, 1400, 60, "ПРАВЫЙ МОНИТОР: УЗЕЛ 3");
+    scene.add(4, 1400, 140, "КРЕДИТЫ 8 000 000");
+    scene.add(5, 700, 500, "МЕЖДУ ЭКРАНАМИ");
+
+    let mut layout = Layout::single(1280, 720);
+    layout.add(Output::new(1, 1280, 0, 1280, 720));
+    let base = Camera::new(0.0, 0.0, 1.0);
+
+    let mut screen0 = Frame::new(624, 390);
+    let mut screen1 = Frame::new(624, 390);
+    if let Some(c0) = layout.camera_for(0, &base) {
+        let _ = render_scene_ordered(&mut screen0, &scene, &c0, &[0, 1, 4], None);
+        nosi_news_render::draw_status_bar(&mut screen0, "ВЫХОД 0 · 1280×720 · МИР (0,0)");
+    }
+    if let Some(c1) = layout.camera_for(1, &base) {
+        let _ = render_scene_ordered(&mut screen1, &scene, &c1, &[2, 3, 4], None);
+        nosi_news_render::draw_status_bar(&mut screen1, "ВЫХОД 1 · 1280×720 · СМЕЩЕНИЕ +1280");
+    }
+
+    let mut f = Frame::new(1280, 420);
+    f.rect(0, 0, 1280, 420, [4, 5, 7]);
+    nosi_news_render::blit_scaled(&mut f, &screen0, 8, 8, 624, 390);
+    nosi_news_render::blit_scaled(&mut f, &screen1, 648, 8, 624, 390);
+    for (x, w) in [(8i32, 624i32), (648, 624)] {
+        f.rect(x - 1, 7, w + 2, 1, [34, 43, 52]);
+        f.rect(x - 1, 7 + 391, w + 2, 1, [34, 43, 52]);
+        f.rect(x - 1, 7, 1, 392, [34, 43, 52]);
+        f.rect(x + w, 7, 1, 392, [34, 43, 52]);
+    }
+    let out = std::path::PathBuf::from("docs/multimonitor.png");
+    f.save_png(&out).expect("duo png");
+    println!("мультимонитор → {}", out.display());
 }
