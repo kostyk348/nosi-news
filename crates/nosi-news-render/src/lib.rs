@@ -354,7 +354,8 @@ pub fn draw_minimap(f: &mut Frame, scene: &SceneGraph, cam: &Camera) {
     const MW: i32 = 140;
     const MH: i32 = 90;
     let x0 = (f.w as i32 - MW - 8).max(0);
-    let y0 = (f.h as i32 - MH - 8).max(0);
+    // 30px снизу — место под статус-бар, иначе карта уезжает под него
+    let y0 = (f.h as i32 - MH - 34).max(0);
     f.card(x0, y0, MW, MH);
     let mut minx = i64::MAX;
     let mut miny = i64::MAX;
