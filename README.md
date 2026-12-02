@@ -11,8 +11,22 @@
 ![live window](docs/screenshot-window.png)
 ![portal](docs/screenshot-portal.png)
 ![xeyes on our compositor](docs/xwayland-xeyes.png)
+![session](docs/session-frame.png)
 
 </div>
+
+## Сессия одной командой
+
+```bash
+cargo run -p nosi-news --features session -- --session
+# session: WAYLAND_DISPLAY=/tmp/nosi-news-wayland-0
+# session: Xwayland pid 3455
+# session: кадров 39, поверхностей 2, порталов 1, цветов 57
+```
+
+Поднимает Wayland-эндпоинт, запускает Xwayland и держит сцену: любое X11-приложение
+(`DISPLAY=:7 xeyes`) появляется в нашем холсте. На скриншоте выше — кадр этой сессии,
+сохранённый нашим рендерером, а не снимок X-сервера.
 
 ## Живое X11-приложение на нашем композиторе
 
