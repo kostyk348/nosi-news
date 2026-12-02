@@ -11,6 +11,8 @@
 
 use nosi_l5_surface::SceneGraph;
 
+pub mod feed;
+
 /// Верхний предел одного сообщения (защита от амплификации).
 pub const MAX_MSG: usize = 4096;
 /// Верхний предел длины текста узла.

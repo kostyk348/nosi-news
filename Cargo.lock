@@ -555,6 +555,7 @@ dependencies = [
  "nosi-news-capture",
  "nosi-news-core",
  "nosi-news-display",
+ "nosi-news-proto",
  "nosi-news-render",
  "nosi-news-wayland",
  "nosi-shell",

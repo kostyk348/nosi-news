@@ -28,6 +28,12 @@ jobs:
           cargo run -q -p nosi-news -- --out canvas.png
           cargo run -q -p nosi-news -- --out overview.png --zoom 0.12 --pan -20 -40
           cargo run -q -p nosi-news -- --out wm.png --wm-demo
+      - name: remote scene feed over UDP (view == host state)
+        run: cargo run -q -p nosi-news -- --view-demo
+      - name: shell config is valid and renders
+        run: |
+          cargo run -q -p nosi-news -- --shell-check
+          cargo run -q -p nosi-news -- --shell-demo
       - uses: actions/upload-artifact@v4
         with:
           name: news-frames-${{ matrix.os }}
@@ -35,6 +41,8 @@ jobs:
             canvas.png
             overview.png
             wm.png
+            docs/shell.png
+            docs/view-remote.png
 
   xwayland-e2e:
     runs-on: ubuntu-latest

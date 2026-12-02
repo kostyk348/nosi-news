@@ -41,6 +41,7 @@ fn main() {
     let mut pan = (0.0f64, 0.0f64);
     let mut wm_demo = false;
     let mut config_path: Option<std::path::PathBuf> = None;
+    let mut seconds: u64 = 10;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -81,6 +82,23 @@ fn main() {
             }
             "--shell-demo" => {
                 shell_demo(config_path.as_deref());
+                return;
+            }
+            "--serve-scene" => {
+                let addr = it.next().expect("--serve-scene 0.0.0.0:7100");
+                serve_scene(&addr);
+                return;
+            }
+            "--view" => {
+                let host = it.next().expect("--view 192.168.1.5:7100");
+                view_remote(&host, seconds);
+                return;
+            }
+            "--seconds" => {
+                seconds = it.next().and_then(|v| v.parse().ok()).unwrap_or(10);
+            }
+            "--view-demo" => {
+                view_demo();
                 return;
             }
             "--duo" => {
@@ -923,4 +941,208 @@ fn duo_demo() {
     let out = std::path::PathBuf::from("docs/multimonitor.png");
     f.save_png(&out).expect("duo png");
     println!("мультимонитор → {}", out.display());
+}
+
+/// Удалённый экран: хост отдаёт снимок сцены и поток дельт, зритель рисует
+/// то же состояние у себя. Обе стороны — в одном процессе, через настоящий UDP.
+fn view_demo() {
+    use nosi_news_proto::feed;
+    use std::net::UdpSocket;
+
+    let host_sock = UdpSocket::bind("127.0.0.1:0").expect("host bind");
+    let host_addr = host_sock.local_addr().expect("host addr");
+    host_sock
+        .set_read_timeout(Some(std::time::Duration::from_millis(500)))
+        .ok();
+
+    // ---- хост: держит мир и раздаёт состояние
+    let host = std::thread::spawn(move || {
+        let mut scene = demo_scene();
+        let mut buf = [0u8; 2048];
+        // ждём HELLO от зрителя
+        let viewer = loop {
+            match host_sock.recv_from(&mut buf) {
+                Ok((n, from)) if n == 1 && buf[0] == feed::TAG_HELLO => break from,
+                Ok(_) => continue,
+                Err(_) => continue,
+            }
+        };
+        host_sock
+            .send_to(&feed::snapshot(&scene), viewer)
+            .expect("snapshot");
+
+        let mut sent = 0usize;
+        for step in 0..24i64 {
+            // «живой» мир: окно едет по холсту
+            let d = scene
+                .set_pos(2, 20 + step * 12, 94 + step * 6)
+                .expect("delta");
+            let pkt = feed::deltas(&[d]);
+            host_sock.send_to(&pkt, viewer).expect("delta");
+            sent += 1;
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        (scene.state_hash(), sent)
+    });
+
+    // ---- зритель: получает снимок + дельты и рисует у себя
+    let view_sock = UdpSocket::bind("127.0.0.1:0").expect("view bind");
+    view_sock
+        .set_read_timeout(Some(std::time::Duration::from_millis(1200)))
+        .ok();
+    view_sock
+        .send_to(&[feed::TAG_HELLO], host_addr)
+        .expect("hello");
+
+    let mut local = SceneGraph::new();
+    let mut buf = [0u8; 4096];
+    let mut msgs = 0usize;
+    let mut deltas_applied = 0usize;
+    loop {
+        match view_sock.recv_from(&mut buf) {
+            Ok((n, _)) => match feed::apply(&mut local, &buf[..n]) {
+                Ok(k) => {
+                    msgs += 1;
+                    if buf[0] == feed::TAG_DELTAS {
+                        deltas_applied += k;
+                    }
+                }
+                Err(_) => {}
+            },
+            Err(_) => break, // тишина — хост закончил
+        }
+    }
+
+    let (host_hash, sent) = host.join().expect("host thread");
+    assert_eq!(
+        local.state_hash(),
+        host_hash,
+        "зритель и хост в одном состоянии после потока дельт"
+    );
+
+    let cam = Camera::new(0.0, 0.0, 1.0);
+    let mut f = Frame::new(1280, 720);
+    draw_desktop_chrome(
+        &mut f,
+        &Hud {
+            title: "N-OSI // NEWS",
+            node: "ЗРИТЕЛЬ (УДАЛЁННЫЙ ЭКРАН)",
+            peers: 1,
+            channel: "UDP FEED",
+            status: "СИНХРОННО",
+        },
+    );
+    let order: Vec<usize> = (0..local.ids.len()).collect();
+    let _ = render_scene_ordered(&mut f, &local, &cam, &order, None);
+    draw_minimap(&mut f, &local, &cam);
+    nosi_news_render::draw_status_bar(
+        &mut f,
+        &format!(
+            "ПРИНЯТО: 1 СНИМОК + {deltas_applied} ДЕЛЬТ (пакетов {msgs}, хост отправил {sent}) · СОСТОЯНИЕ СОВПАЛО",
+        ),
+    );
+    nosi_news_render::scanlines(&mut f);
+    nosi_news_render::vignette(&mut f);
+    let out = std::path::PathBuf::from("docs/view-remote.png");
+    f.save_png(&out).expect("view png");
+    println!(
+        "удалённый экран: пакетов {msgs}, дельт {deltas_applied}, state_hash совпал ({host_hash:016x}) → {}",
+        out.display()
+    );
+}
+
+/// Хост сцены: один узел держит мир, удалённые экраны рисуют его у себя.
+/// Ждёт `HELLO`, отдаёт снимок, дальше шлёт только дельты (22 Б на движение окна).
+fn serve_scene(addr: &str) {
+    use nosi_news_proto::feed;
+    use std::net::UdpSocket;
+
+    let sock = UdpSocket::bind(addr).expect("bind");
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(50)))
+        .ok();
+    println!("хост сцены на {}", sock.local_addr().unwrap());
+
+    let mut scene = demo_scene();
+    let mut viewers: Vec<std::net::SocketAddr> = Vec::new();
+    let mut buf = [0u8; 2048];
+    let mut step = 0i64;
+    loop {
+        // приём HELLO
+        while let Ok((n, from)) = sock.recv_from(&mut buf) {
+            if n == 1 && buf[0] == feed::TAG_HELLO {
+                if !viewers.contains(&from) {
+                    viewers.push(from);
+                    println!("зритель {from} (всего {})", viewers.len());
+                }
+                let _ = sock.send_to(&feed::snapshot(&scene), from);
+            }
+        }
+        // шаг мира: окно едет, зрителям уходит дельта
+        step += 1;
+        let x = 20 + (step % 40) * 12;
+        let y = 94 + ((step / 2) % 20) * 6;
+        if let Some(d) = scene.set_pos(2, x, y) {
+            let pkt = feed::deltas(&[d]);
+            viewers.retain(|v| sock.send_to(&pkt, v).is_ok());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+}
+
+/// Зритель: подключается к хосту сцены и рисует его мир у себя.
+/// Без пакетов 5 с — считает сессию завершённой и сохраняет кадр.
+fn view_remote(host: &str, seconds: u64) {
+    use nosi_news_proto::feed;
+    use std::net::UdpSocket;
+
+    let host_addr: std::net::SocketAddr = host.parse().expect("host:port");
+    let sock = UdpSocket::bind("0.0.0.0:0").expect("bind");
+    sock.set_read_timeout(Some(std::time::Duration::from_millis(2000)))
+        .ok();
+    sock.send_to(&[feed::TAG_HELLO], host_addr).expect("hello");
+    println!("подключаюсь к {host_addr}");
+
+    let mut local = SceneGraph::new();
+    let mut buf = [0u8; 8192];
+    let mut deltas = 0usize;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds.max(1));
+    while std::time::Instant::now() < deadline {
+        match sock.recv_from(&mut buf) {
+            Ok((n, from)) => {
+                let _ = from;
+                match feed::apply(&mut local, &buf[..n]) {
+                    Ok(k) => {
+                        if buf[0] == feed::TAG_DELTAS {
+                            deltas += k;
+                        }
+                    }
+                    Err(_) => {}
+                }
+            }
+            Err(_) => {}
+        }
+    }
+
+    let cam = Camera::new(0.0, 0.0, 1.0);
+    let mut f = Frame::new(1280, 720);
+    draw_desktop_chrome(
+        &mut f,
+        &Hud {
+            title: "N-OSI // NEWS",
+            node: "УДАЛЁННЫЙ ЭКРАН",
+            peers: 1,
+            channel: "UDP FEED",
+            status: "СИНХРОННО",
+        },
+    );
+    let order: Vec<usize> = (0..local.ids.len()).collect();
+    let _ = render_scene_ordered(&mut f, &local, &cam, &order, None);
+    draw_minimap(&mut f, &local, &cam);
+    nosi_news_render::draw_status_bar(
+        &mut f,
+        &format!("УДАЛЁННЫЙ МИР: {} ОБЪЕКТОВ · ДЕЛЬТ {deltas} · {host}", local.ids.len()),
+    );
+    let out = std::path::PathBuf::from("docs/view-live.png");
+    f.save_png(&out).expect("view png");
+    println!("состояние: {} объектов, дельт {deltas} → {}", local.ids.len(), out.display());
 }
