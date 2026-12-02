@@ -239,6 +239,18 @@ fn run_window(mut scene: SceneGraph) {
         let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
         draw_minimap(&mut f, &scene, &cam);
         f.cursor(cx, cy);
+        nosi_news_render::draw_status_bar(
+            &mut f,
+            &format!(
+                "SEAT {}   ·   ZOOM {:.2}   ·   УЗЛОВ {}   ·   ФОКУС {}",
+                seat.name(),
+                cam.zoom,
+                scene.ids.len(),
+                wm.focused.map(|n| format!("#{n:04}")).unwrap_or_else(|| "—".into())
+            ),
+        );
+        nosi_news_render::scanlines(&mut f);
+        nosi_news_render::vignette(&mut f);
         if let Err(e) = seat.present(&f.rgba) {
             eprintln!("кадр: {e}");
             break;
@@ -568,6 +580,16 @@ fn run_session() {
                 );
             }
             draw_minimap(&mut f, &host.state.scene, &cam);
+            nosi_news_render::draw_status_bar(
+                &mut f,
+                &format!(
+                    "WAYLAND-КЛИЕНТОВ {}   ·   ПОРТАЛОВ {}   ·   XWAYLAND {}   ·   КАДР {}",
+                    host.state.surface_count(),
+                    host.state.portals.len(),
+                    if child.is_some() { "ЗАПУЩЕН" } else { "НЕТ" },
+                    frames
+                ),
+            );
             nosi_news_render::scanlines(&mut f);
             nosi_news_render::vignette(&mut f);
             let _ = f.save_png(std::path::Path::new("session-frame.png"));
