@@ -153,10 +153,14 @@ Full reference: [`docs/SHELL.md`](docs/SHELL.md) (Russian).
 | [`docs/PORTABILITY.md`](docs/PORTABILITY.md) | what is portable, what is Linux-only |
 | [`docs/LINUX-SEAT.md`](docs/LINUX-SEAT.md) | running a DRM/KMS session on a TTY |
 
-## Type
+## Type and colour
 
 **Stalinist One** (headlines, heavy constructivism) + **PT Mono** (telemetry, typewriter).
 Both OFL, with Cyrillic, embedded in the binary. Sample: [`docs/fonts.png`](docs/fonts.png).
+
+Palette follows Sanzo Wada's `配色事典` (1933): black `#111314`, ivory `#ebd3a2` (12.8:1),
+warm grey `#a1a39a` (7.3:1), a single raw sienna accent `#bb7125` (4.9:1), mint and rust
+for status. Rule: 60/30/10 areas and at most three chromatic colours per screen.
 
 ## Status
 

@@ -18,21 +18,22 @@ pub mod portal;
 pub mod specimen;
 pub mod typeface;
 
-pub const BG: [u8; 3] = [0x0b, 0x0e, 0x13];
-pub const CARD: [u8; 3] = [0x12, 0x16, 0x1f];
-pub const LINE: [u8; 3] = [0x1f, 0x26, 0x33];
-pub const FG: [u8; 3] = [0xe7, 0xec, 0xf3];
-pub const MUT: [u8; 3] = [0x8b, 0x96, 0xa8];
-pub const ACC: [u8; 3] = [0x37, 0xe0, 0xb0];
-pub const WARN: [u8; 3] = [0xff, 0xb4, 0x54];
-/// Индустриальная палитра (Dead Space / Signalis): ржавчина, янтарь, мята, холодный текст.
-pub const RUST: [u8; 3] = [232, 83, 47];
-pub const AMBER: [u8; 3] = [255, 180, 84];
-pub const MINT: [u8; 3] = [111, 211, 166];
-pub const TEXT: [u8; 3] = [207, 214, 221];
-pub const PANEL: [u8; 3] = [22, 27, 34];
-pub const PANEL_DARK: [u8; 3] = [8, 10, 13];
-pub const BORDER: [u8; 3] = [34, 43, 52];
+pub const BG: [u8; 3] = [0x11, 0x13, 0x14];
+pub const CARD: [u8; 3] = [0x1a, 0x1f, 0x22];
+pub const LINE: [u8; 3] = [0x26, 0x30, 0x33];
+pub const FG: [u8; 3] = [0xeb, 0xd3, 0xa2];
+pub const MUT: [u8; 3] = [0xa1, 0xa3, 0x9a];
+pub const ACC: [u8; 3] = [0xbb, 0x71, 0x25];
+pub const WARN: [u8; 3] = [0xff, 0xef, 0xae];
+/// Палитра по Сандзо Ваде (1933): чёрный #111314, слоновая кость, сиена, мята,
+/// ржавчина — соотношение 60/30/10, один акцент на экран.
+pub const RUST: [u8; 3] = [0xd9, 0x66, 0x29];
+pub const AMBER: [u8; 3] = [0xbb, 0x71, 0x25];
+pub const MINT: [u8; 3] = [0xb5, 0xde, 0xcc];
+pub const TEXT: [u8; 3] = [0xeb, 0xd3, 0xa2];
+pub const PANEL: [u8; 3] = [0x1a, 0x1f, 0x22];
+pub const PANEL_DARK: [u8; 3] = [0x0d, 0x0f, 0x10];
+pub const BORDER: [u8; 3] = [0x34, 0x45, 0x4c];
 
 /// Кадр RGBA (width × height, построчно).
 pub struct Frame {
