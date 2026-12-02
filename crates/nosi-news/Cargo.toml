@@ -10,8 +10,10 @@ nosi-l5-surface = { path = "../nosi-l5-surface" }
 nosi-news-core = { path = "../nosi-news-core" }
 nosi-news-render = { path = "../nosi-news-render" }
 nosi-news-display = { path = "../nosi-news-display" }
+nosi-news-wayland = { path = "../nosi-news-wayland", optional = true }
 minifb = { version = "0.25", optional = true }
 
 [features]
 default = []
 window = ["dep:minifb"]
+session = ["dep:nosi-news-wayland"]

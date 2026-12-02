@@ -54,6 +54,18 @@ fn main() {
                 probe();
                 return;
             }
+            "--session" => {
+                #[cfg(all(feature = "session", target_os = "linux"))]
+                {
+                    run_session();
+                    return;
+                }
+                #[cfg(not(all(feature = "session", target_os = "linux")))]
+                {
+                    eprintln!("сессия доступна на Linux: cargo run -p nosi-news --features session -- --session");
+                    std::process::exit(2);
+                }
+            }
             "--portal-demo" => {
                 portal_demo();
                 return;
@@ -437,5 +449,100 @@ fn portal_demo() {
         "portal: узлов {drawn}/{total}, поверхность вставлена: {blitted}, версия {} → {}",
         portals.version_of(42),
         out.display()
+    );
+}
+
+/// Полноценная сессия: Wayland-эндпоинт + Xwayland + наша сцена.
+///
+/// ```text
+/// cargo run -p nosi-news --features session -- --session
+/// ```
+///
+/// Поднимает `WAYLAND_DISPLAY`, запускает Xwayland (если он есть в PATH),
+/// принимает клиентов, а состояние сцены периодически сохраняет в PNG —
+/// так работу сессии можно проверить без DRM-экрана (например, в CI).
+#[cfg(all(feature = "session", target_os = "linux"))]
+fn run_session() {
+    use nosi_news_wayland::Host;
+    use std::time::{Duration, Instant};
+
+    let sock = std::path::PathBuf::from("/tmp/nosi-news-wayland-0");
+    let _ = std::fs::remove_file(&sock);
+    let mut host = match Host::listen(&sock) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("сессия: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("session: WAYLAND_DISPLAY={}", sock.display());
+
+    // Xwayland — первый клиент: X11-приложения живут через него
+    let mut child = std::process::Command::new("Xwayland")
+        .args([":7", "-nolisten", "tcp", "-ac", "-noreset"])
+        .env("WAYLAND_DISPLAY", &sock)
+        .spawn()
+        .ok();
+    match &child {
+        Some(c) => println!("session: Xwayland pid {}", c.id()),
+        None => eprintln!("session: Xwayland не найден в PATH — только Wayland-клиенты"),
+    }
+
+    let started = Instant::now();
+    let mut last_dump = Instant::now();
+    let mut cam = Camera::new(0.0, 0.0, 1.0);
+    let mut frames = 0usize;
+    let mut last_colors = 0usize;
+    while started.elapsed() < Duration::from_secs(20) {
+        host.accept_pending();
+        let _ = host.dispatch();
+
+        if last_dump.elapsed() >= Duration::from_millis(500) {
+            last_dump = Instant::now();
+            let mut f = Frame::new(1280, 720);
+            draw_desktop_chrome(
+                &mut f,
+                &Hud {
+                    title: "NOSI NEWS SESSION",
+                    node: "NODE 3475F98BD59FCFC",
+                    peers: host.state.surface_count(),
+                    channel: "WAYLAND",
+                    status: "XWAYLAND",
+                },
+            );
+            let order: Vec<usize> = (0..host.state.scene.ids.len()).collect();
+            let _ = render_scene_ordered(&mut f, &host.state.scene, &cam, &order, None);
+            for node in host.state.portals.node_ids() {
+                let _ = nosi_news_render::portal::draw_portal(
+                    &mut f,
+                    &host.state.scene,
+                    &cam,
+                    &host.state.portals,
+                    node,
+                );
+            }
+            draw_minimap(&mut f, &host.state.scene, &cam);
+            let _ = f.save_png(std::path::Path::new("session-frame.png"));
+            // сколько разных цветов в кадре: доказательство, что он не пустой
+            let mut seen = std::collections::HashSet::new();
+            for px in f.rgba.chunks_exact(4).step_by(17) {
+                seen.insert((px[0], px[1], px[2]));
+                if seen.len() > 4096 {
+                    break;
+                }
+            }
+            last_colors = seen.len();
+            frames += 1;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    if let Some(mut c) = child.take() {
+        let _ = c.kill();
+    }
+    println!(
+        "session: кадров {frames}, поверхностей {}, порталов {}, цветов {last_colors}",
+        host.state.surface_count(),
+        host.state.portals.len()
     );
 }
