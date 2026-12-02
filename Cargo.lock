@@ -543,10 +543,18 @@ version = "0.2.0"
 dependencies = [
  "minifb",
  "nosi-l5-surface",
+ "nosi-news-capture",
  "nosi-news-core",
  "nosi-news-display",
  "nosi-news-render",
  "nosi-news-wayland",
+]
+
+[[package]]
+name = "nosi-news-capture"
+version = "0.2.0"
+dependencies = [
+ "winapi",
 ]
 
 [[package]]

@@ -13,6 +13,7 @@ use nosi_l5_surface::SceneGraph;
 use nosi_news_core::{card_rect, Camera, Lod};
 
 /// Цвета интерфейса (тёмная тема N-OSI).
+pub mod icon;
 pub mod portal;
 pub mod specimen;
 pub mod typeface;
@@ -139,16 +140,19 @@ pub fn draw_desktop_chrome(f: &mut Frame, hud: &Hud) {
     f.rect(0, 37, w, 1, RUST);
     f.rect(0, 39, w, 1, LINE);
 
+    // иконка продукта
+    crate::icon::draw(f, 10, 8, 22);
+
     // бренд
     let brand = TextStyle::display(16.0, TEXT).tracking(1.2);
-    typeface::draw(f, 14, 7, "N-OSI // NEWS", &brand);
+    typeface::draw(f, 42, 7, "N-OSI // NEWS", &brand);
     let bw = typeface::measure("N-OSI // NEWS", &brand) as i32;
-    f.rect(14 + bw + 12, 11, 1, 16, LINE);
+    f.rect(42 + bw + 12, 11, 1, 16, LINE);
 
     // узел
     typeface::draw(
         f,
-        14 + bw + 22,
+        42 + bw + 22,
         14,
         hud.node,
         &TextStyle::mono(9.0, MUT).tracking(0.4),

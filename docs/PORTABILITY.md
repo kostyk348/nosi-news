@@ -31,6 +31,19 @@
 Дальше по каждой ОС добавляются «родные» бэкенды, интерфейс не меняется:
 Windows — DXGI/D3D-свопчейн или DIB + Raw Input + OLE-буфер; macOS — CGDisplay + CGEventTap.
 
+## Мост к приложениям Windows (проверено)
+
+`nosi-news-capture` снимает чужое окно через GDI `PrintWindow(PW_RENDERFULLCONTENT)`
+и кладёт его Portal-узлом в сцену:
+
+```bash
+nosi-news --capture-demo "Google Chrome"
+# мост: ОКНО «kostyk348/nosi-news - Google Chrome» 1295×687 → docs/capture-bridge.png
+```
+
+Ограничение названо прямо: **ввод не пробрасывается** — смотреть можно, кликать в чужое
+окно нельзя (для этого нужны хуки уровня ОС). Это следующий шаг моста.
+
 ## Что принципиально Linux-only
 
 | Слой | Почему | Что вместо на других ОС |

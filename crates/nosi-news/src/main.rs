@@ -66,6 +66,11 @@ fn main() {
                     std::process::exit(2);
                 }
             }
+            "--capture-demo" => {
+                let needle = it.next().unwrap_or_else(|| "Блокнот".to_string());
+                capture_demo(&needle);
+                return;
+            }
             "--hero" => {
                 hero_frame();
                 return;
@@ -675,4 +680,74 @@ fn hero_frame() {
     f.save_png(&out).expect("hero");
     println!("hero: узлов {drawn}/{total} → {}", out.display());
 
+}
+
+/// Мост к приложениям ОС: снять чужое окно (Windows, GDI) и положить его
+/// Portal-узлом в нашу сцену. Доказательство переносимости «десктоп везде,
+/// интеграция — через пиксельный буфер».
+fn capture_demo(needle: &str) {
+    use nosi_news_render::portal::{draw_portal, Portals, PixelSurface};
+
+    let cap = nosi_news_capture::find_window(needle)
+        .or_else(|| nosi_news_capture::find_window("Notepad"))
+        .and_then(nosi_news_capture::capture_hwnd);
+    let (cap, source) = match cap {
+        Some(c) => {
+            let t = c.title.clone();
+            (c, format!("ОКНО «{t}»"))
+        }
+        None => match nosi_news_capture::capture_screen() {
+            Some(c) => (c, "ВЕСЬ ЭКРАН (окно не найдено)".to_string()),
+            None => {
+                eprintln!("capture: не удалось снять ни окно «{needle}», ни экран");
+                return;
+            }
+        },
+    };
+
+    let mut scene = SceneGraph::new();
+    scene.add(90, 40, 40, "WINDOWS WINDOW");
+    let mut portals = Portals::new();
+    match PixelSurface::new(cap.w, cap.h, cap.rgba) {
+        Ok(s) => {
+            let _ = portals.attach(&scene, 90, s);
+        }
+        Err(e) => {
+            eprintln!("capture: буфер не принят: {e:?}");
+            return;
+        }
+    }
+
+    // вписываем чужое окно в кадр 1280×720
+    let cam = Camera::new(
+        20.0,
+        10.0,
+        (1180.0 / cap.w as f64).min(600.0 / cap.h as f64).min(1.0),
+    );
+    let mut f = Frame::new(1280, 720);
+    draw_desktop_chrome(
+        &mut f,
+        &Hud {
+            title: "N-OSI // NEWS",
+            node: "NODE 3475F98BD59FCFC",
+            peers: 1,
+            channel: "WIN32 GDI",
+            status: "МОСТ АКТИВЕН",
+        },
+    );
+    let order: Vec<usize> = (0..scene.ids.len()).collect();
+    let _ = render_scene_ordered(&mut f, &scene, &cam, &order, Some(90));
+    let _ = draw_portal(&mut f, &scene, &cam, &portals, 90);
+    nosi_news_render::draw_status_bar(
+        &mut f,
+        &format!(
+            "{source}   ·   {}×{} px   ·   ЗАХВАТ GDI PrintWindow   ·   ВВОД НЕ ПРОБРАСЫВАЕТСЯ",
+            cap.w, cap.h
+        ),
+    );
+    nosi_news_render::scanlines(&mut f);
+    nosi_news_render::vignette(&mut f);
+    let out = std::path::PathBuf::from("docs/capture-bridge.png");
+    f.save_png(&out).expect("capture png");
+    println!("мост: {source} {}×{} → {}", cap.w, cap.h, out.display());
 }
