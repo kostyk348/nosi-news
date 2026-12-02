@@ -12,13 +12,12 @@ pub struct Face {
     pub bytes: &'static [u8],
 }
 
-const MONO: Face = Face { bytes: include_bytes!("../assets/IBMPlexMono-Regular.ttf") };
-const MONO_BOLD: Face = Face { bytes: include_bytes!("../assets/IBMPlexMono-Bold.ttf") };
-const COND: Face = Face { bytes: include_bytes!("../assets/IBMPlexSansCondensed-Regular.ttf") };
-const COND_BOLD: Face = Face { bytes: include_bytes!("../assets/IBMPlexSansCondensed-Bold.ttf") };
-const RUSSO: Face = Face { bytes: include_bytes!("../assets/RussoOne-Regular.ttf") };
-const PTN: Face = Face { bytes: include_bytes!("../assets/PT_Sans-Narrow-Web-Regular.ttf") };
-const OSWALD: Face = Face { bytes: include_bytes!("../assets/Oswald[wght].ttf") };
+const MONO: Face = Face { bytes: include_bytes!("../assets/FiraMono-Regular.ttf") };
+const MONO_BOLD: Face = Face { bytes: include_bytes!("../assets/FiraMono-Bold.ttf") };
+const TEKTUR: Face = Face { bytes: include_bytes!("../assets/Tektur[wdth,wght].ttf") };
+const STALIN: Face = Face { bytes: include_bytes!("../assets/StalinistOne-Regular.ttf") };
+const UNBOUNDED: Face = Face { bytes: include_bytes!("../assets/Unbounded[wght].ttf") };
+const PTM: Face = Face { bytes: include_bytes!("../assets/PTM55FT.ttf") };
 
 /// Набор: тело (моно) + заголовки (display).
 pub struct FontSet {
@@ -32,36 +31,36 @@ pub struct FontSet {
 
 pub const SETS: [FontSet; 4] = [
     FontSet {
-        id: "plex",
-        label: "PLEX MONO + PLEX CONDENSED   инженерный стандарт",
+        id: "tektur",
+        label: "FIRA MONO + TEKTUR   угловатый индустриальный HUD",
         mono: MONO,
         mono_bold: MONO_BOLD,
-        display: COND,
-        display_bold: COND_BOLD,
+        display: TEKTUR,
+        display_bold: TEKTUR,
     },
     FontSet {
-        id: "russo",
-        label: "PLEX MONO + RUSSO ONE   тяжёлый техно, Dead Space",
+        id: "stalinist",
+        label: "STALINIST ONE + PT MONO   конструктивизм и машинка",
+        mono: PTM,
+        mono_bold: PTM,
+        display: STALIN,
+        display_bold: STALIN,
+    },
+    FontSet {
+        id: "unbounded",
+        label: "FIRA MONO + UNBOUNDED   широкий sci-fi, панель корабля",
         mono: MONO,
         mono_bold: MONO_BOLD,
-        display: RUSSO,
-        display_bold: RUSSO,
+        display: UNBOUNDED,
+        display_bold: UNBOUNDED,
     },
     FontSet {
-        id: "ptn",
-        label: "PT SANS NARROW   русская узкая, тихий терминал",
-        mono: PTN,
-        mono_bold: PTN,
-        display: PTN,
-        display_bold: PTN,
-    },
-    FontSet {
-        id: "oswald",
-        label: "PLEX MONO + OSWALD   конденсированный HUD",
+        id: "ptm",
+        label: "FIRA MONO + PT MONO   машинописный протокол аварии",
         mono: MONO,
         mono_bold: MONO_BOLD,
-        display: OSWALD,
-        display_bold: OSWALD,
+        display: PTM,
+        display_bold: PTM,
     },
 ];
 

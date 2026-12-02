@@ -129,7 +129,7 @@ pub fn render_specimen(path: &std::path::Path) -> std::io::Result<()> {
         &mut f,
         24,
         848,
-        "JetBrains Mono исключён. Все гарнитуры OFL, лежат в assets/ и вшиты в бинарь.",
+        "Все гарнитуры OFL, вшиты в бинарь. Выбранный набор станет основным в HUD и сессии.",
         &TextStyle::mono(10.0, MUTED),
     );
 
