@@ -29,12 +29,12 @@ jobs:
       - name: подготовить сайт
         run: |
           set -e
-          mkdir -p dist/img
-          cp site/index.html site/en.html site/style.css dist/
-          cp docs/icon.png docs/hero.png docs/shell.png docs/view-remote.png \
-             docs/session-frame.png docs/capture-bridge.png dist/img/
-          # кадры в site/img — источник истины в docs/, поэтому копируем заново
-          cp docs/*.png dist/img/ 2>/dev/null || true
+          rm -rf dist && mkdir -p dist
+          cp -r site/. dist/
+          # кадры живут в docs/ — сайт их не дублирует, а копирует при деплое
+          mkdir -p dist/img && cp docs/*.png dist/img/
+          test -f dist/index.html && test -f dist/style.css && test -f dist/fonts/PTM55FT.ttf
+          ls dist dist/img | head -20
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
