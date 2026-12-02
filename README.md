@@ -4,6 +4,8 @@
 
 # N-OSI // NEWS
 
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3fa66a.svg)](#лицензия)
+
 **Свой десктоп-сервер и оконный менеджер поверх N-OSI.**<br/>
 Бесконечный холст вместо буфера кадров · репликация сцены подписанными дельтами ·
 чужие приложения через Wayland/X11-мост и пиксельные Portal-узлы.
@@ -137,4 +139,9 @@ nosi-news           бинарь: кадры, сессия, окно, мост, 
 
 ## Лицензия
 
-AGPL-3.0-or-later. Шрифты — SIL OFL, см. `crates/nosi-news-render/assets/OFL.txt`.
+**MIT OR Apache-2.0** — берите в свои продукты, включая закрытые. Две лицензии на выбор:
+[`LICENSE-MIT`](LICENSE-MIT) и [`LICENSE-APACHE`](LICENSE-APACHE).
+
+Шрифты — SIL OFL 1.1 (`crates/nosi-news-render/assets/OFL.txt`). Протокол Wayland —
+MIT (`wayland-protocols`). Вендорная копия `nosi-l5-surface` здесь под MIT/Apache;
+её исходный проект `n-osi` остаётся под AGPL-3.0 — это два разных выпуска одного кода.
