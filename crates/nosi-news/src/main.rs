@@ -66,6 +66,10 @@ fn main() {
                     std::process::exit(2);
                 }
             }
+            "--hero" => {
+                hero_frame();
+                return;
+            }
             "--type-demo" => {
                 let out = std::path::PathBuf::from("docs/type-specimen.png");
                 if std::fs::create_dir_all("docs").is_err() {
@@ -152,6 +156,8 @@ fn main() {
     let order = wm.render_order(&scene);
     let (drawn, total) = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
     draw_minimap(&mut f, &scene, &cam);
+    nosi_news_render::scanlines(&mut f);
+    nosi_news_render::vignette(&mut f);
     f.save_png(&out).expect("PNG записан");
     assert_png(&out);
 
@@ -480,6 +486,8 @@ fn portal_demo() {
     let (drawn, total) = render_scene_ordered(&mut f, &scene, &cam, &order, None);
     let blitted = draw_portal(&mut f, &scene, &cam, &portals, 42);
     draw_minimap(&mut f, &scene, &cam);
+    nosi_news_render::scanlines(&mut f);
+    nosi_news_render::vignette(&mut f);
     let out = std::path::PathBuf::from("docs/screenshot-portal.png");
     f.save_png(&out).expect("PNG");
     assert_png(&out);
@@ -560,6 +568,8 @@ fn run_session() {
                 );
             }
             draw_minimap(&mut f, &host.state.scene, &cam);
+            nosi_news_render::scanlines(&mut f);
+            nosi_news_render::vignette(&mut f);
             let _ = f.save_png(std::path::Path::new("session-frame.png"));
             // сколько разных цветов в кадре: доказательство, что он не пустой
             let mut seen = std::collections::HashSet::new();
@@ -583,4 +593,64 @@ fn run_session() {
         host.state.surface_count(),
         host.state.portals.len()
     );
+}
+
+/// Витринный кадр 1280×720: сцена, перетаскивание, чужое окно, CRT-эффекты.
+fn hero_frame() {
+    use nosi_news_render::portal::{draw_portal, Portals};
+    let mut scene = SceneGraph::new();
+    // насосная (левая колонка)
+    scene.add(1, 40, 60, "НАСОС 1 РАБОТА");
+    scene.add(2, 40, 140, "ДАВЛЕНИЕ 4.6 БАР");
+    scene.add(3, 40, 220, "ТЕМПЕРАТУРА 61 C");
+    scene.binding[1] = 7;
+    // арматура
+    scene.add(4, 330, 60, "КЛАПАН 3 ОТКРЫТ");
+    scene.add(5, 330, 140, "РАСХОД 12.4 М3Ч");
+    // сеть
+    scene.add(6, 700, 60, "УЗЕЛ 3 В СЕТИ");
+    scene.add(7, 700, 140, "КРЕДИТЫ 8 000 000");
+    scene.add(8, 700, 220, "ПОТЕРИ 0.0%");
+    scene.binding[7] = 8;
+    // зоны
+    scene.add(9, 960, 60, "ШКАФ 07 / РЕАКТОРНЫЙ ОТСЕК");
+    scene.add(10, 40, 430, "ЗОНА РЕМОНТА");
+    scene.add(11, 960, 430, "ЗОНА ЗАПЧАСТЕЙ");
+
+    // чужое окно — терминал X11
+    scene.add(42, 330, 300, "ТЕРМИНАЛ X11");
+    let mut portals = Portals::new();
+    portals.attach(&scene, 42, legacy_terminal()).expect("portal");
+
+    let cam = Camera::new(0.0, 0.0, 1.0);
+    let mut wm = Wm::new();
+    // фокус на окне давления
+    wm.pointer_down(&scene, &cam, 80, 160);
+    let _ = wm.pointer_up(&mut scene);
+
+    let mut f = Frame::new(1280, 720);
+    draw_desktop_chrome(
+        &mut f,
+        &Hud {
+            title: "N-OSI // NEWS",
+            node: "NODE 3475F98BD59FCFC",
+            peers: 3,
+            channel: "ETH",
+            status: "СИСТЕМА В НОРМЕ",
+        },
+    );
+    let order = wm.render_order(&scene);
+    let (drawn, total) = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
+    let _ = draw_portal(&mut f, &scene, &cam, &portals, 42);
+    draw_minimap(&mut f, &scene, &cam);
+    nosi_news_render::draw_status_bar(
+        &mut f,
+        "ОХЛАЖДЕНИЕ В НОРМЕ   ·   ДАВЛЕНИЕ 4.6 БАР   ·   РАСХОД 12.4 М3Ч   ·   КРЕДИТЫ 8 000 000   ·   ПОТЕРИ 0.0%   ·   RETX 0",
+    );
+    nosi_news_render::scanlines(&mut f);
+    nosi_news_render::vignette(&mut f);
+    let out = std::path::PathBuf::from("docs/hero.png");
+    f.save_png(&out).expect("hero");
+    println!("hero: узлов {drawn}/{total} → {}", out.display());
+
 }

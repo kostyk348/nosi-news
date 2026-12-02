@@ -24,6 +24,14 @@ pub const FG: [u8; 3] = [0xe7, 0xec, 0xf3];
 pub const MUT: [u8; 3] = [0x8b, 0x96, 0xa8];
 pub const ACC: [u8; 3] = [0x37, 0xe0, 0xb0];
 pub const WARN: [u8; 3] = [0xff, 0xb4, 0x54];
+/// Индустриальная палитра (Dead Space / Signalis): ржавчина, янтарь, мята, холодный текст.
+pub const RUST: [u8; 3] = [232, 83, 47];
+pub const AMBER: [u8; 3] = [255, 180, 84];
+pub const MINT: [u8; 3] = [111, 211, 166];
+pub const TEXT: [u8; 3] = [207, 214, 221];
+pub const PANEL: [u8; 3] = [22, 27, 34];
+pub const PANEL_DARK: [u8; 3] = [8, 10, 13];
+pub const BORDER: [u8; 3] = [34, 43, 52];
 
 /// Кадр RGBA (width × height, построчно).
 pub struct Frame {
@@ -123,19 +131,68 @@ impl Frame {
 
 /// Верхняя панель «рабочего стола»: заголовок, пиры, канал, статус; строка узла.
 pub fn draw_desktop_chrome(f: &mut Frame, hud: &Hud) {
-    f.rect(0, 0, f.w as i32, 1, LINE);
-    f.text(10, 6, hud.title, FG);
-    let tw = (hud.title.chars().count() * 6 + 10) as i32;
-    f.rect(tw + 10, 7, 4, 4, ACC);
-    let mut right = hud.status.to_string();
-    if hud.peers > 0 {
-        right = format!("{} PEERS  {}  {}", hud.peers, hud.channel, hud.status);
+    use crate::typeface::{self, TextStyle};
+    let w = f.w as i32;
+
+    // верхняя панель: чёрная плита с ржавой линией
+    f.rect(0, 0, w, 40, [5, 6, 8]);
+    f.rect(0, 37, w, 1, RUST);
+    f.rect(0, 39, w, 1, LINE);
+
+    // бренд
+    let brand = TextStyle::display(18.0, TEXT).tracking(1.6);
+    typeface::draw(f, 14, 7, "N-OSI // NEWS", &brand);
+    let bw = typeface::measure("N-OSI // NEWS", &brand) as i32;
+    f.rect(14 + bw + 12, 11, 1, 16, LINE);
+
+    // узел
+    typeface::draw(
+        f,
+        14 + bw + 22,
+        14,
+        hud.node,
+        &TextStyle::mono(9.0, MUT).tracking(0.4),
+    );
+
+    // правый блок статуса
+    let right = format!("{} КАНАЛ {}  {}", hud.peers, hud.channel, hud.status);
+    let rs = TextStyle::mono(10.0, MUT).tracking(0.3);
+    let rw = typeface::measure(&right, &rs) as i32;
+    let x = (w - rw - 16).max(10);
+    f.rect(x - 10, 17, 4, 4, MINT);
+    typeface::draw(f, x, 13, &right, &rs);
+}
+
+/// Скан-линии CRT: каждая третья строка чуть темнее.
+pub fn scanlines(f: &mut Frame) {
+    for y in (0..f.h as usize).step_by(3) {
+        let row = y * f.w as usize * 4;
+        for x in 0..f.w as usize {
+            let i = row + x * 4;
+            for c in 0..3 {
+                f.rgba[i + c] = (f.rgba[i + c] as f32 * 0.88) as u8;
+            }
+        }
     }
-    let sw = right.chars().count() as i32 * 6;
-    let x = (f.w as i32 - sw - 10).max(tw + 26);
-    f.text(x, 6, &right, MUT);
-    f.text(10, 24, hud.node, MUT);
-    f.rect(0, 36, f.w as i32, 1, LINE);
+}
+
+/// Виньетка: края кадра темнее центра (объём «трубки»).
+pub fn vignette(f: &mut Frame) {
+    let (w, h) = (f.w as f32, f.h as f32);
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let maxd = (cx * cx + cy * cy).sqrt();
+    for y in 0..f.h as usize {
+        for x in 0..f.w as usize {
+            let dx = x as f32 - cx;
+            let dy = y as f32 - cy;
+            let d = (dx * dx + dy * dy).sqrt() / maxd;
+            let k = 1.0 - 0.35 * (d * d);
+            let i = (y * f.w as usize + x) * 4;
+            for c in 0..3 {
+                f.rgba[i + c] = (f.rgba[i + c] as f32 * k) as u8;
+            }
+        }
+    }
 }
 
 /// Данные верхней панели (Screen Space, HUD не скроллится).
@@ -190,16 +247,73 @@ pub fn render_scene_ordered(
         let is_focused = focused == Some(scene.ids[i]);
         match lod {
             Lod::Full => {
-                f.card(sx, sy, sw, sh);
-                f.rect(sx + 5, sy + 7, 4, 4, dot);
-                f.text(sx + 13, sy + 8, &scene.texts[i], FG);
+                use crate::typeface::{self, TextStyle};
+                let sh2 = ((34.0 * cam.zoom).round() as i32).max(14);
+                let title_h = ((13.0 * cam.zoom).round() as i32).max(9);
+                // минимальная ширина плиты: не «скобка», а панель
+                let sw = sw.max((132.0 * cam.zoom).round() as i32);
+                // плита
+                f.rect(sx, sy, sw, sh2, PANEL);
+                f.rect(sx, sy, sw, title_h, PANEL_DARK);
+                f.rect(sx, sy + title_h, sw, 1, BORDER);
+                f.rect(sx, sy + title_h + 1, sw, 1, [30, 38, 47]);
+                f.rect(sx, sy, sw, 1, BORDER);
+                f.rect(sx, sy + sh2 - 1, sw, 1, BORDER);
+                f.rect(sx, sy, 1, sh2, BORDER);
+                f.rect(sx + sw - 1, sy, 1, sh2, BORDER);
+                // статусная полоса
+                f.rect(sx + 1, sy + 1, 2, sh2 - 2, dot);
+                // засечки
+                let ticks: [(i32, i32, i32, i32); 4] = [
+                    (sx, sy, 1, 1),
+                    (sx + sw - 1, sy, -1, 1),
+                    (sx, sy + sh2 - 1, 1, -1),
+                    (sx + sw - 1, sy + sh2 - 1, -1, -1),
+                ];
+                for (tx, ty, ddx, ddy) in ticks {
+                    let c = if is_focused { AMBER } else { BORDER };
+                    f.rect(tx, ty, (7 * ddx.abs()).min(sw), 1, c);
+                    f.rect(tx, ty, 1, (7 * ddy.abs()).min(sh2), c);
+                }
+                // заголовок + значение
+                let full: String = scene.texts[i].to_uppercase();
+                let (head, rest) = match full.split_once(' ') {
+                    Some((h, r)) => (h.to_string(), r.to_string()),
+                    None => (full.clone(), String::new()),
+                };
+                if sw >= 46 && title_h >= 10 {
+                    typeface::draw(
+                        f,
+                        sx + 9,
+                        sy + (title_h - 8).max(1) / 2 + 1,
+                        &head,
+                        &TextStyle::display(9.0, TEXT).tracking(0.8),
+                    );
+                }
+                if sh2 >= 26 && !rest.is_empty() && sw >= 60 {
+                    typeface::draw(
+                        f,
+                        sx + 9,
+                        sy + title_h + 4,
+                        &rest,
+                        &TextStyle::mono(11.0, MINT),
+                    );
+                }
             }
             Lod::Compact => {
-                f.card(sx, sy, sw, sh);
-                f.rect(sx + 4, sy + (sh / 2 - 1).max(1), 3, 3, dot);
-                let short: String = scene.texts[i].chars().take(12).collect();
-                if sh >= 12 && sw >= 24 {
-                    f.text(sx + 10, sy + (sh / 2 - 3).max(2), &short, MUT);
+                f.rect(sx, sy, sw, sh, PANEL);
+                f.rect(sx, sy, sw, 1, LINE);
+                f.rect(sx, sy + sh - 1, sw, 1, LINE);
+                f.rect(sx + 3, sy + 2, 2, (sh - 4).max(1), dot);
+                let short: String = scene.texts[i].chars().take(14).collect();
+                if sh >= 13 && sw >= 30 {
+                    crate::typeface::draw(
+                        f,
+                        sx + 9,
+                        sy + 2,
+                        &short,
+                        &crate::typeface::TextStyle::mono(9.0, MUT),
+                    );
                 }
             }
             Lod::Badge => {
@@ -214,14 +328,25 @@ pub fn render_scene_ordered(
         }
         // фокусное кольцо — только в полноценном LOD (иначе каша на обзоре)
         if is_focused && lod == Lod::Full {
-            f.rect(sx - 1, sy - 1, sw + 2, 1, ACC);
-            f.rect(sx - 1, sy + sh, sw + 2, 1, ACC);
-            f.rect(sx - 1, sy, 1, sh, ACC);
-            f.rect(sx + sw, sy, 1, sh, ACC);
+            let sh2 = ((34.0 * cam.zoom).round() as i32).max(14);
+            f.rect(sx - 2, sy - 2, sw + 4, 1, AMBER);
+            f.rect(sx - 2, sy + sh2 + 1, sw + 4, 1, AMBER);
+            f.rect(sx - 2, sy - 2, 1, sh2 + 4, AMBER);
+            f.rect(sx + sw + 1, sy - 2, 1, sh2 + 4, AMBER);
         }
         drawn += 1;
     }
     (drawn, scene.ids.len())
+}
+
+/// Нижний статус-бар: тонкая строка телеметрии с ржавой линией.
+pub fn draw_status_bar(f: &mut Frame, text: &str) {
+    use crate::typeface::{self, TextStyle};
+    let h = 22;
+    let y = f.h as i32 - h;
+    f.rect(0, y, f.w as i32, h, [5, 6, 8]);
+    f.rect(0, y, f.w as i32, 1, RUST);
+    typeface::draw(f, 14, y + 5, text, &TextStyle::mono(9.0, MUT).tracking(0.5));
 }
 
 /// Миникарта холста (Screen Space): все узлы мира + прямоугольник вьюпорта.
