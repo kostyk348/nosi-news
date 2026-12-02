@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>N-OSI NeWS — network-native desktop compositor</title>
+<meta name="description" content="A compositor instead of X11/Wayland: one i64 world, windows as 22-byte deltas, X11/Wayland apps inside, shell from a config file. Rust, MIT/Apache-2.0.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <img class="logo" src="img/icon.png" alt="N-OSI NeWS">
+    <h1>N‑OSI <span class="slash">//</span> NEWS</h1>
+    <p class="lead">A network-native desktop server and compositor instead of X11/Wayland.
+      One infinite <code>i64</code> world, windows as 22-byte deltas, foreign apps inside,
+      shell from a config file.</p>
+    <div class="badges">
+      <span class="badge"><b>Rust</b> 2021</span>
+      <span class="badge"><b>Linux</b> · Windows</span>
+      <span class="badge">Wayland compositor</span>
+      <span class="badge">X11 · Xwayland</span>
+      <span class="badge"><b>65</b> tests</span>
+      <span class="badge">MIT OR Apache-2.0</span>
+    </div>
+    <nav>
+      <a href="#screens">Screens</a>
+      <a href="#features">Features</a>
+      <a href="#start">Quick start</a>
+      <a href="#arch">Architecture</a>
+      <a href="https://github.com/kostyk348/nosi-news">GitHub →</a>
+      <a href="index.html">Русский</a>
+    </nav>
+  </div>
+</header>
+
+<section><div class="wrap"><img class="hero-img" src="img/hero.png" alt="NeWS desktop"></div></section>
+
+<section id="screens">
+  <div class="wrap">
+    <h2>Screens — real frames from the repo</h2>
+    <div class="grid g2">
+      <figure><img class="hero-img" src="img/shell.png" alt="Shell"><figcaption>Shell: bar from <code>shell.ron</code>, notifications, dock</figcaption></figure>
+      <figure><img class="hero-img" src="img/view-remote.png" alt="Remote screen"><figcaption>Remote screen: world received over UDP from another node</figcaption></figure>
+      <figure><img class="hero-img" src="img/session-frame.png" alt="X11 in canvas"><figcaption>An X11 app (<code>xeyes</code>) inside our canvas</figcaption></figure>
+      <figure><img class="hero-img" src="img/capture-bridge.png" alt="Windows window"><figcaption>A Windows window as a Portal node (GDI PrintWindow)</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>What it does</h2>
+    <div class="grid g3">
+      <div class="card"><h3>Desktop</h3><ul>
+        <li><code>i64</code> world, pan/zoom camera</li>
+        <li>LOD: Full → Compact → Badge</li>
+        <li>WM: focus, z-order, dragging</li>
+        <li>multi-monitor, a camera per screen</li>
+      </ul></div>
+      <div class="card"><h3>Input</h3><ul>
+        <li>physical key codes, EN/RU, CapsLock</li>
+        <li>bindings <code>Super+Esc</code>, <code>Alt+Tab</code></li>
+        <li><code>wl_seat</code>: keymap, repeat, pointer</li>
+        <li>clipboard and DnD (e2e A→B)</li>
+      </ul></div>
+      <div class="card"><h3>Compatibility</h3><ul>
+        <li>Wayland: compositor, shm, xdg_shell</li>
+        <li>X11 through Xwayland (e2e in CI)</li>
+        <li>Windows windows in a Portal node</li>
+        <li>input into foreign windows: not yet</li>
+      </ul></div>
+    </div>
+    <div class="kpi" style="margin-top:18px">
+      <div><b>22 B</b><span>window move delta</span></div>
+      <div><b>24–26</b><span>deltas/s on a remote screen</span></div>
+      <div><b>≈0.6 KB/s</b><span>traffic for a moving window</span></div>
+      <div><b>65</b><span>tests, 4 CI jobs</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2>Quick start</h2>
+<pre><span class="c"># 65 tests, headless</span>
+cargo test
+
+<span class="c"># showcase frame and shell</span>
+cargo run -p nosi-news -- --hero
+cargo run -p nosi-news -- --shell-demo
+
+<span class="c"># live desktop in a window (any OS)</span>
+cargo run -p nosi-news --features window -- --window
+
+<span class="c"># Wayland session: Xwayland + scene (Linux)</span>
+cargo run -p nosi-news -- --session
+
+<span class="c"># remote screen: node A serves the world, node B watches</span>
+cargo run -p nosi-news -- --serve-scene 0.0.0.0:7100
+cargo run -p nosi-news -- --view 192.168.1.5:7100</pre>
+  </div>
+</section>
+
+<section id="arch">
+  <div class="wrap">
+    <h2>Architecture</h2>
+<pre>nosi-news-core      i64 world · camera · LOD · culling · WM · keyboard · outputs
+nosi-news-render    RGBA renderer · TTF fonts · Portal pixels · minimap · CRT
+nosi-news-proto     app protocol (windows, input, ownership) · scene feed
+nosi-shell          RON config · bar · widgets · notifications · sound
+nosi-news-display   SeatBackend: DRM/KMS+evdev · minifb · NullSeat
+nosi-news-wayland   compositor / shm / xdg_shell / seat / data_device
+nosi-news-capture   GDI PrintWindow (Windows)
+nosi-news           binary: frames, session, window, bridge, scene server/viewer</pre>
+    <p>The core is OS-agnostic: only <code>SeatBackend</code> and the app protocol are platform
+      specific. Palette follows Sanzo Wada (1933): black <code>#111314</code>, ivory
+      <code>#ebd3a2</code> (12.8:1), one raw sienna accent <code>#bb7125</code> (4.9:1).</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="l">
+      <a href="https://github.com/kostyk348/nosi-news">GitHub: nosi-news</a>
+      <a href="https://github.com/kostyk348/n-osi">GitHub: n-osi</a>
+      <a href="https://github.com/kostyk348/nosi-news/blob/master/docs/SHELL.md">docs/SHELL.md</a>
+      <a href="index.html">Русский</a>
+    </div>
+    MIT OR Apache-2.0 · fonts SIL OFL · Stalinist One + PT Mono ·
+    <span class="tag">DRM/KMS on a real TTY is untested</span>
+  </div>
+</footer>
+</body>
+</html>

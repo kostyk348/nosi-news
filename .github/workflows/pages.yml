@@ -1,0 +1,43 @@
+name: Pages
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'site/**'
+      - 'docs/*.png'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: подготовить сайт
+        run: |
+          set -e
+          mkdir -p dist/img
+          cp site/index.html site/en.html site/style.css dist/
+          cp docs/icon.png docs/hero.png docs/shell.png docs/view-remote.png \
+             docs/session-frame.png docs/capture-bridge.png dist/img/
+          # кадры в site/img — источник истины в docs/, поэтому копируем заново
+          cp docs/*.png dist/img/ 2>/dev/null || true
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
