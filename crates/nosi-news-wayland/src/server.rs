@@ -90,12 +90,17 @@ pub struct State {
     frame_cbs: Vec<WlCallback>,
     pointers: Vec<WlPointer>,
     last_surface: Option<WlSurface>,
+    last_node: Option<u32>,
     /// Подключённые data-device (для рассылки selection).
     devices: Vec<WlDataDevice>,
     /// Текущее содержимое буфера: источник + объявленные MIME-типы.
     selection: Option<(WlDataSource, Vec<String>)>,
     /// Интерактивное перемещение/ресайз окна (xdg_toplevel.move/resize).
     drag: Option<DragKind>,
+    /// Владелец каждой поверхности (чтобы найти получателя DnD).
+    surface_owner: HashMap<u32, Client>,
+    /// Источник DnD (start_drag) + его MIME.
+    dnd_source: Option<(WlDataSource, Vec<String>)>,
     /// Последняя позиция указателя (для дельт при перетаскивании).
     pointer: (f64, f64),
 }
@@ -112,10 +117,13 @@ impl State {
             frame_cbs: Vec::new(),
             pointers: Vec::new(),
             last_surface: None,
+            last_node: None,
             devices: Vec::new(),
             selection: None,
             drag: None,
             pointer: (0.0, 0.0),
+            surface_owner: HashMap::new(),
+            dnd_source: None,
         }
     }
 
@@ -226,7 +234,12 @@ impl Dispatch<WlCompositor, ()> for State {
                         configured: std::sync::atomic::AtomicBool::new(false),
                     },
                 );
+                let owner = surf.client();
                 state.last_surface = Some(surf);
+                state.last_node = Some(node);
+                if let Some(c) = owner {
+                    state.surface_owner.insert(node, c);
+                }
             }
             wl_compositor::Request::CreateRegion { id } => {
                 data_init.init(id, ());
@@ -728,6 +741,38 @@ impl Dispatch<WlDataSource, DataSourceData> for State {
 }
 
 impl State {
+    /// DnD: отправить `data_device.enter` с оффером клиенту под указателем.
+    fn dnd_enter(&mut self, serial: u32, dhandle: &DisplayHandle) {
+        let (Some((_, mimes)), Some(node)) = (self.dnd_source.as_ref(), self.last_node) else {
+            return;
+        };
+        let mimes = mimes.clone();
+        let Some(owner) = self.surface_owner.get(&node).cloned() else { return };
+        let Some(device) = self
+            .devices
+            .iter()
+            .find(|d| d.client().map(|c| c.id() == owner.id()).unwrap_or(false))
+            .cloned()
+        else {
+            return;
+        };
+        let Some(surface) = self.surfaces.get(&node).and_then(|_| self.last_surface.clone()) else {
+            return;
+        };
+        let Ok(offer) = owner.create_resource::<WlDataOffer, _, Self>(
+            dhandle,
+            DATA_DEVICE_VERSION,
+            DataOfferData { mimes: mimes.clone(), dnd: true },
+        ) else {
+            return;
+        };
+        device.data_offer(&offer);
+        for m in mimes {
+            offer.offer(m);
+        }
+        device.enter(serial, &surface, 0.0, 0.0, Some(&offer));
+    }
+
     /// Отправить устройству `data_offer` + `selection` по текущему буферу.
     fn offer_selection_to(&self, dev: &WlDataDevice, dhandle: &DisplayHandle) {
         let Some((_, mimes)) = self.selection.as_ref() else {
@@ -737,7 +782,7 @@ impl State {
         let mimes = mimes.clone();
         let Some(client) = dev.client() else { return };
         let mimes_for_events = mimes.clone();
-        match client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes }) {
+        match client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes, dnd: false }) {
             Ok(offer) => {
                 // порядок по протоколу: data_offer объявляет объект, затем его mime, затем selection
                 dev.data_offer(&offer);
@@ -784,7 +829,22 @@ impl Dispatch<WlDataDevice, ()> for State {
                 }
                 let _ = client;
             }
+            wl_data_device::Request::StartDrag { source, origin, icon, serial } => {
+                let _ = (origin, icon);
+                if serial != 0 {
+                    if let Some(src) = source {
+                        let mimes = src
+                            .data::<DataSourceData>()
+                            .map(|d| d.mimes.lock().unwrap().clone())
+                            .unwrap_or_default();
+                        state.dnd_source = Some((src, mimes));
+                        // получатель — клиент поверхности под указателем
+                        state.dnd_enter(serial, dhandle);
+                    }
+                }
+            }
             wl_data_device::Request::Release => {}
+
             _ => {}
         }
     }
@@ -792,6 +852,7 @@ impl Dispatch<WlDataDevice, ()> for State {
 
 struct DataOfferData {
     mimes: Vec<String>,
+    dnd: bool,
 }
 
 impl Dispatch<WlDataOffer, DataOfferData> for State {
@@ -811,12 +872,23 @@ impl Dispatch<WlDataOffer, DataOfferData> for State {
                 let _ = data;
             }
             wl_data_offer::Request::Receive { mime_type, fd } => {
-                let Some((src, mimes)) = state.selection.as_ref() else { return };
+                let source = if data.dnd {
+                    state.dnd_source.as_ref()
+                } else {
+                    state.selection.as_ref()
+                };
+                let Some((src, mimes)) = source else { return };
                 if !mimes.iter().any(|m| m == &mime_type) {
                     return;
                 }
                 // просим владельца записать данные прямо в переданный дескриптор
                 let _ = src.send(mime_type, fd.as_fd());
+                if data.dnd {
+                    // DnD завершён: уведомляем владельца
+                    src.dnd_drop_performed();
+                    src.dnd_finished();
+                    state.dnd_source = None;
+                }
             }
             wl_data_offer::Request::Destroy | wl_data_offer::Request::Finish => {}
             _ => {}
