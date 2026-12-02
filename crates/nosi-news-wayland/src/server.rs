@@ -99,6 +99,8 @@ pub struct State {
     drag: Option<DragKind>,
     /// Владелец каждой поверхности (чтобы найти получателя DnD).
     surface_owner: HashMap<u32, Client>,
+    /// Узел → сама поверхность (нужна в enter).
+    node_surface: HashMap<u32, WlSurface>,
     /// Источник DnD (start_drag) + его MIME.
     dnd_source: Option<(WlDataSource, Vec<String>)>,
     /// Последняя позиция указателя (для дельт при перетаскивании).
@@ -123,6 +125,7 @@ impl State {
             drag: None,
             pointer: (0.0, 0.0),
             surface_owner: HashMap::new(),
+            node_surface: HashMap::new(),
             dnd_source: None,
         }
     }
@@ -239,6 +242,9 @@ impl Dispatch<WlCompositor, ()> for State {
                 state.last_node = Some(node);
                 if let Some(c) = owner {
                     state.surface_owner.insert(node, c);
+                }
+                if let Some(s) = state.last_surface.clone() {
+                    state.node_surface.insert(node, s);
                 }
             }
             wl_compositor::Request::CreateRegion { id } => {
@@ -742,10 +748,18 @@ impl Dispatch<WlDataSource, DataSourceData> for State {
 
 impl State {
     /// DnD: отправить `data_device.enter` с оффером клиенту под указателем.
-    fn dnd_enter(&mut self, serial: u32, dhandle: &DisplayHandle) {
-        let (Some((_, mimes)), Some(node)) = (self.dnd_source.as_ref(), self.last_node) else {
+    fn dnd_enter(&mut self, serial: u32, dhandle: &DisplayHandle, src: &Client) {
+        // цель — поверхность ДРУГОГО клиента (перетаскивание «в чужое окно»)
+        let Some(node) = self
+            .surface_owner
+            .iter()
+            .find(|(_, c)| c.id() != src.id())
+            .map(|(n, _)| *n)
+            .or(self.last_node)
+        else {
             return;
         };
+        let Some((_, mimes)) = self.dnd_source.as_ref() else { return };
         let mimes = mimes.clone();
         let Some(owner) = self.surface_owner.get(&node).cloned() else { return };
         let Some(device) = self
@@ -756,9 +770,7 @@ impl State {
         else {
             return;
         };
-        let Some(surface) = self.surfaces.get(&node).and_then(|_| self.last_surface.clone()) else {
-            return;
-        };
+        let Some(surface) = self.node_surface.get(&node).cloned() else { return };
         let Ok(offer) = owner.create_resource::<WlDataOffer, _, Self>(
             dhandle,
             DATA_DEVICE_VERSION,
@@ -839,7 +851,7 @@ impl Dispatch<WlDataDevice, ()> for State {
                             .unwrap_or_default();
                         state.dnd_source = Some((src, mimes));
                         // получатель — клиент поверхности под указателем
-                        state.dnd_enter(serial, dhandle);
+                        state.dnd_enter(serial, dhandle, client);
                     }
                 }
             }
