@@ -1,0 +1,181 @@
+<div align="center">
+
+<img src="docs/icon.png" width="120" alt="N-OSI NeWS"/>
+
+# N-OSI // NEWS
+
+**A network-native desktop server and compositor instead of X11/Wayland.**<br/>
+One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · shell from a config file.
+
+[![CI](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3fa66a.svg)](LICENSE-MIT)
+[![rust](https://img.shields.io/badge/rust-2021-CE422B.svg)](https://www.rust-lang.org/)
+[![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f81f7.svg)](#compatibility)
+[![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#compatibility)
+[![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#compatibility)
+[![tests](https://img.shields.io/badge/tests-65%20passing-3fa66a.svg)](#quick-start)
+
+[Русский](README.md) · [English](README.en.md)
+
+</div>
+
+![hero](docs/hero.png)
+
+---
+
+## What it is
+
+- **A desktop, not a picture.** An app publishes scene nodes — a window, a card, a panel — and the
+  compositor decides how to draw them: text, LOD, zoom, culling.
+- **Network instead of sockets.** The world replicates as deltas: moving a window is `22 bytes`.
+  Access to a window is a signed `Capability`, deny by default.
+- **Foreign apps live inside.** X11 runs through Xwayland (CI paints a real `xeyes` with our own
+  renderer), Wayland clients speak the protocol, Windows windows are captured by GDI into a Portal node.
+
+> A screen is a camera into the shared world, so a monitor may sit on someone else's machine:
+> `--serve-scene` on one node, `--view` on another.
+
+---
+
+## Screens
+
+| Shell: bar from config, notifications, dock | Remote screen: world received over UDP |
+|---|---|
+| ![shell](docs/shell.png) | ![view](docs/view-remote.png) |
+
+| An X11 app inside our canvas | A Windows window as a Portal node |
+|---|---|
+| ![session](docs/session-frame.png) | ![capture](docs/capture-bridge.png) |
+
+---
+
+## Features
+
+### Desktop
+
+| | |
+|---|---|
+| World | `i64`, infinite canvas, `pan` / zoom-under-cursor camera |
+| LOD | Full → Compact → Badge, scale only — frames stay stable |
+| Windows | focus, z-order, dragging, ticked plates, width follows the text |
+| Multi-monitor | outputs as world rectangles, a camera per screen, `Output::remote` |
+| Determinism | reproducible frames, byte-level render checks in tests |
+
+### Input
+
+| | |
+|---|---|
+| Keyboard | physical codes, modifiers, CapsLock, **EN/RU** layouts, auto-repeat |
+| Bindings | `Super+Esc`, `Alt+Tab`, `Ctrl+Shift+Q`, `Super+←/→`, `Ctrl+±`, `Super+Space` |
+| For clients | `wl_seat`: XKB keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
+| Clipboard | `wl_data_device_manager`: selection and DnD, e2e A→B |
+
+### Compatibility
+
+| | |
+|---|---|
+| Wayland | `wl_compositor`, `wl_shm`, `xdg_shell`, `wl_output`, `wl_seat`, `wl_data_device_manager` |
+| X11 | Xwayland on top of our socket: `xdpyinfo` and an `xeyes` window in CI |
+| Windows | GDI `PrintWindow` → Portal node (`--capture-demo "Google Chrome"`) |
+| Limitation | input is not forwarded into a captured window (needs OS hooks) |
+
+### Network and shell
+
+| | |
+|---|---|
+| Scene feed | `HELLO` → `SNAPSHOT` → deltas; 24–26 deltas/s ≈ 0.6 KB/s for a moving window |
+| Remote screen | `--serve-scene 0.0.0.0:7100` / `--view <ip>:7100`, `state_hash` matches |
+| Shell | bar, widgets, dock, palette, fonts, notifications, sound — all in `shell.ron` |
+| Linting | `--shell-check` catches typos and warns about a strange config |
+
+---
+
+## Quick start
+
+```bash
+cargo test                                               # 65 tests, headless
+cargo run -p nosi-news -- --hero                         # show frame → docs/hero.png
+cargo run -p nosi-news -- --shell-demo                   # bar + notifications
+cargo run -p nosi-news -- --shell-check                  # validate shell.ron
+cargo run -p nosi-news -- --duo                          # two screens, a camera each
+cargo run -p nosi-news -- --view-demo                    # remote screen over UDP
+cargo run -p nosi-news -- --session                      # Wayland + Xwayland (Linux)
+cargo run -p nosi-news --features window -- --window     # live desktop on any OS
+cargo run -p nosi-news -- --capture-demo "Google Chrome"  # bridge to a Windows window
+cargo run -p nosi-news -- --seat                         # DRM/KMS session (docs/LINUX-SEAT.md)
+```
+
+| Mode | What it does |
+|---|---|
+| `--hero`, `--duo`, `--shell-demo`, `--view-demo` | build a frame or demo and save a PNG |
+| `--window` | live desktop in a window (minifb): pan, zoom, drag |
+| `--session` | Wayland endpoint + Xwayland + scene in one command |
+| `--serve-scene`, `--view` | serve and receive the world over UDP |
+| `--seat` | real DRM/KMS output (Linux, needs a TTY) |
+
+---
+
+## Architecture
+
+```
+nosi-news-core      i64 world · camera · LOD · culling · WM · keyboard · outputs
+nosi-news-render    RGBA renderer · TTF fonts · Portal pixels · minimap · CRT
+nosi-news-proto     app protocol (windows, input, ownership) · scene feed
+nosi-shell          RON config · bar · widgets · notifications · sound
+nosi-news-display   SeatBackend: DRM/KMS+evdev · minifb · NullSeat
+nosi-news-wayland   Wayland endpoint: compositor / shm / xdg_shell / seat / data_device
+nosi-news-capture   foreign window capture: GDI PrintWindow (Windows)
+nosi-news           binary: frames, session, window, bridge, scene server/viewer
+```
+
+The core is OS-agnostic: only `SeatBackend` and the app protocol are platform specific.
+Design notes and trade-offs — [`docs/X11-WAYLAND-REPLACEMENT.md`](docs/X11-WAYLAND-REPLACEMENT.md),
+portability — [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
+
+## Shell
+
+```ron
+bar: ( height: 40,
+       left:   [ Icon, Brand, Sep, Section ],
+       center: [ Layout ],
+       right:  [ Notifications, Sep, Peers, Medium, Loss, Temp, Battery, Clock("%H:%M") ] ),
+dock: Some(( height: 44, items: [ "TERMINAL", "SCHEMES", "TELEMETRY" ] )),
+```
+
+Full reference: [`docs/SHELL.md`](docs/SHELL.md) (Russian).
+
+## Documents
+
+| File | About |
+|---|---|
+| [`docs/SHELL.md`](docs/SHELL.md) | config, widgets, notifications, remote screens |
+| [`docs/X11-WAYLAND-REPLACEMENT.md`](docs/X11-WAYLAND-REPLACEMENT.md) | parity matrix with X11/Wayland |
+| [`docs/PORTABILITY.md`](docs/PORTABILITY.md) | what is portable, what is Linux-only |
+| [`docs/LINUX-SEAT.md`](docs/LINUX-SEAT.md) | running a DRM/KMS session on a TTY |
+
+## Type
+
+**Stalinist One** (headlines, heavy constructivism) + **PT Mono** (telemetry, typewriter).
+Both OFL, with Cyrillic, embedded in the binary. Sample: [`docs/fonts.png`](docs/fonts.png).
+
+## Status
+
+| Done | Next |
+|---|---|
+| scene, camera, WM, LOD, multi-monitor | DRM session on a real TTY |
+| Wayland endpoint, Xwayland, clipboard, DnD | GPU planes (video/3D) |
+| keyboard, client keymaps, move/resize | IME and accessibility |
+| Windows bridge (capture) | input forwarding into captured windows |
+| configurable shell, notifications, sound | sound on Linux, launcher |
+| remote screen over UDP | N-OSI transport with signing and capabilities |
+
+## License
+
+Dual, pick one:
+
+| License | File | What it gives |
+|---|---|---|
+| MIT | [`LICENSE-MIT`](LICENSE-MIT) | do anything, including closed products; keep the notice |
+| Apache-2.0 | [`LICENSE-APACHE`](LICENSE-APACHE) | same plus an explicit patent grant |
+
+Fonts are SIL OFL 1.1 (`crates/nosi-news-render/assets/OFL.txt`), the Wayland protocol is MIT.

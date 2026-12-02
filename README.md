@@ -1,14 +1,21 @@
 <div align="center">
 
-<img src="docs/icon.png" width="132" alt="N-OSI NeWS"/>
+<img src="docs/icon.png" width="120" alt="N-OSI NeWS"/>
 
 # N-OSI // NEWS
 
-[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3fa66a.svg)](#лицензия)
+**Сетевой десктоп-сервер и композитор вместо X11/Wayland.**<br/>
+Один бесконечный `i64`-мир · окна как дельты 22 байта · чужие приложения внутри · шелл из конфига.
 
-**Свой десктоп-сервер и оконный менеджер поверх N-OSI.**<br/>
-Бесконечный холст вместо буфера кадров · репликация сцены подписанными дельтами ·
-чужие приложения через Wayland/X11-мост и пиксельные Portal-узлы.
+[![CI](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3fa66a.svg)](LICENSE-MIT)
+[![rust](https://img.shields.io/badge/rust-2021-CE422B.svg)](https://www.rust-lang.org/)
+[![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f81f7.svg)](#совместимость)
+[![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#совместимость)
+[![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#совместимость)
+[![tests](https://img.shields.io/badge/tests-65%20passing-3fa66a.svg)](#быстрый-старт)
+
+[Русский](README.md) · [English](README.en.md)
 
 </div>
 
@@ -18,16 +25,25 @@
 
 ## Что это
 
-- **Десктоп, а не картинка.** Приложение отдаёт узлы сцены (окно, карточку, панель), а композитор
-  сам решает, как это нарисовать — текст, LOD, зум, отсечение.
-- **Сеть вместо сокетов.** Состояние сцены расходится по N-OSI капсулами: дельта перемещения
-  окна — **22 байта**, права — подписанные Capability на каждое окно.
-- **Чужие приложения живут внутри.** X11-программы — через Xwayland (проверено: `xeyes`
-  нарисован нашим рендерером), Windows-окна — через GDI-захват в Portal-узел.
+- **Десктоп, а не картинка.** Приложение отдаёт узлы сцены — окно, карточку, панель, — а
+  композитор сам решает, как это нарисовать: текст, LOD, зум, отсечение.
+- **Сеть вместо сокетов.** Мир расходится дельтами: перемещение окна — `22 байта`. Права на
+  окно — подписанная `Capability`, отказ по умолчанию.
+- **Чужие приложения внутри.** X11 — через Xwayland (в CI реальный `xeyes` рисуется нашим
+  рендерером), Wayland-клиенты — по протоколу, окна Windows — GDI-захватом в Portal-узел.
+
+> Экран — это камера в общий мир. Поэтому монитор может быть физически у другого человека:
+> `--serve-scene` на одном узле, `--view` на другом.
+
+---
 
 ## Смотреть
 
-| Живая сессия: X11-приложение в нашем холсте | Мост: окно Windows внутри десктопа |
+| Шелл: панель из конфига, уведомления, док | Удалённый экран: мир, принятый по UDP |
+|---|---|
+| ![shell](docs/shell.png) | ![view](docs/view-remote.png) |
+
+| X11-приложение в нашем холсте | Окно Windows как Portal-узел |
 |---|---|
 | ![session](docs/session-frame.png) | ![capture](docs/capture-bridge.png) |
 
@@ -35,23 +51,23 @@
 
 ## Возможности
 
-### Десктоп и окна
+### Десктоп
 
 | | |
 |---|---|
 | Мир | `i64`, бесконечный холст, камера `pan` / `zoom`-под-курсор |
-| LOD | Full → Compact → Badge по масштабу, стабильно и воспроизводимо |
-| Окна | фокус, z-order, перетаскивание по `xdg_toplevel.move`, плиты с засечками |
-| Мультимонитор | выходы как прямоугольники мира, камера на каждый экран (`core::Layout`) |
-| Детерминизм | golden-PNG в CI, байт-в-байт |
+| LOD | Full → Compact → Badge — только от масштаба, кадры стабильны |
+| Окна | фокус, z-order, перетаскивание, плиты с засечками, ширина по тексту |
+| Мультимонитор | выходы как прямоугольники мира, камера на каждый экран, `Output::remote` |
+| Детерминизм | рендер воспроизводим: проверки кадра побайтово в тестах |
 
 ### Ввод
 
 | | |
 |---|---|
-| Клавиатура | физические коды, модификаторы, CapsLock, раскладки **EN/RU**, биндинги |
+| Клавиатура | физические коды, модификаторы, CapsLock, раскладки **EN/RU**, автоповтор |
 | Биндинги | `Super+Esc`, `Alt+Tab`, `Ctrl+Shift+Q`, `Super+←/→`, `Ctrl+±`, `Super+Space` |
-| Клиентам | `wl_seat`: XKB-keymap (xkbcommon), `repeat_info`, `evdev+8`, указатель |
+| Клиентам | `wl_seat`: XKB-keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
 | Буфер | `wl_data_device_manager`: selection и DnD — e2e A→B |
 
 ### Совместимость
@@ -63,92 +79,103 @@
 | Windows | GDI `PrintWindow` → Portal-узел (`--capture-demo "Google Chrome"`) |
 | Ограничение | ввод в захваченное окно не пробрасывается (нужны хуки ОС) |
 
+### Сеть и шелл
+
+| | |
+|---|---|
+| Поток сцены | `HELLO` → `SNAPSHOT` → дельты; 24–26 дельт/с ≈ 0.6 КБ/с на движущееся окно |
+| Удалённый экран | `--serve-scene 0.0.0.0:7100` / `--view <ip>:7100`, `state_hash` совпадает |
+| Шелл | панель, виджеты, док, тема, шрифты, уведомления, звук — всё в `shell.ron` |
+| Проверка | `--shell-check` находит опечатки и предупреждает о странном конфиге |
+
 ---
-
-## Шелл: свой QuickShell
-
-`nosi-shell` — панель, виджеты, уведомления и звук, целиком из конфига **`shell.ron`**:
-палитра, состав панели (`left`/`center`/`right`), шрифтовой набор, политика уведомлений.
-Меняешь файл — меняется интерфейс, пересборка не нужна.
-
-```ron
-bar: ( height: 40,
-       left:   [ Icon, Brand, Node ],
-       center: [ Label("СЕКТОР 07 / РЕАКТОРНЫЙ ОТСЕК") ],
-       right:  [ Peers, Medium, Loss, Clock("%H:%M") ] )
-```
-
-| Шелл с уведомлениями | Мультимонитор: камера на каждый экран |
-|---|---|
-| ![shell](docs/shell.png) | ![duo](docs/multimonitor.png) |
-
-Подробности и все ключи: [`docs/SHELL.md`](docs/SHELL.md). Проверка своего конфига:
-`nosi-news --shell-check --config my.ron`.
-
-Мир один, поэтому **экран может быть удалённым**: `Output::remote("node-b")` — часть
-стола физически у другого узла, картинка приходит репликацией сцены (дельта окна — 22 Б).
-Уже работает по UDP: `--serve-scene 0.0.0.0:7100` на одном узле, `--view <ip>:7100` на другом.
-
-| Удалённый экран: сцена, принятая по UDP | |
-|---|---|
-| ![view](docs/view-remote.png) | |
 
 ## Быстрый старт
 
 ```bash
-cargo test                                              # 50+ тестов, headless
-cargo run -p nosi-news -- --hero                        # витринный кадр → docs/hero.png
-cargo run -p nosi-news -- --session                     # сессия: Wayland + Xwayland (Linux)
-cargo run -p nosi-news --features window -- --window    # живое окно на любой ОС
-cargo run -p nosi-news -- --capture-demo "Google Chrome"  # Windows-мост
-cargo run -p nosi-news -- --shell-demo                  # панель + уведомления
-cargo run -p nosi-news -- --duo                         # мультимонитор
-cargo run -p nosi-news -- --seat                        # DRM/KMS на TTY (docs/LINUX-SEAT.md)
+cargo test                                               # 65 тестов, headless
+cargo run -p nosi-news -- --hero                         # витринный кадр → docs/hero.png
+cargo run -p nosi-news -- --shell-demo                   # панель + уведомления
+cargo run -p nosi-news -- --shell-check                  # проверить shell.ron
+cargo run -p nosi-news -- --duo                          # два экрана, камера на каждый
+cargo run -p nosi-news -- --view-demo                    # удалённый экран по UDP
+cargo run -p nosi-news -- --session                      # Wayland + Xwayland (Linux)
+cargo run -p nosi-news --features window -- --window     # живое окно на любой ОС
+cargo run -p nosi-news -- --capture-demo "Google Chrome"  # мост к окну Windows
+cargo run -p nosi-news -- --seat                         # DRM/KMS на TTY (docs/LINUX-SEAT.md)
 ```
+
+| Режим | Что делает |
+|---|---|
+| `--hero`, `--duo`, `--shell-demo`, `--view-demo` | собрать кадр или демо и сохранить PNG |
+| `--window` | живой десктоп в окне (minifb): панорама, зум, перетаскивание |
+| `--session` | Wayland-эндпоинт + Xwayland + сцена одной командой |
+| `--serve-scene`, `--view` | раздать и принять мир по UDP |
+| `--seat` | реальный DRM/KMS-выход (Linux, нужен TTY) |
+
+---
 
 ## Архитектура
 
 ```
-nosi-news-core      мир i64 · камера · LOD · отсечение · WM · клавиатура · мультимонитор
-nosi-news-render    RGBA-рендер · TTF-шрифты · Portal-пиксели · минимап · CRT-эффекты
-nosi-news-proto     протокол приложений: окна, ввод, владение (fail-closed)
-nosi-news-display   SeatBackend: DRM/KMS+evdev (Linux) · minifb (любая ОС) · NullSeat (CI)
-nosi-news-wayland   Wayland-эндпоинт (Linux): compositor / shm / xdg_shell / seat / data_device
+nosi-news-core      мир i64 · камера · LOD · отсечение · WM · клавиатура · выходы
+nosi-news-render    RGBA-рендер · TTF-шрифты · Portal-пиксели · миникарта · CRT
+nosi-news-proto     протокол приложений (окна, ввод, владение) · поток сцены (feed)
+nosi-shell          конфиг RON · панель · виджеты · уведомления · звук
+nosi-news-display   SeatBackend: DRM/KMS+evdev · minifb · NullSeat
+nosi-news-wayland   Wayland-эндпоинт: compositor / shm / xdg_shell / seat / data_device
 nosi-news-capture   захват чужих окон: GDI PrintWindow (Windows)
-nosi-news           бинарь: кадры, сессия, окно, мост, seat
+nosi-news           бинарь: кадры, сессия, окно, мост, сервер и зритель сцены
 ```
 
-Почему так — [`docs/X11-WAYLAND-REPLACEMENT.md`](docs/X11-WAYLAND-REPLACEMENT.md) (матрица паритета
-и конфликты) и [`docs/PORTABILITY.md`](docs/PORTABILITY.md) (что переносимо, что Linux-only).
+Ядро не зависит от ОС: ОС-специфичны только `SeatBackend` и протокол приложений.
+Разбор решений и конфликтов — [`docs/X11-WAYLAND-REPLACEMENT.md`](docs/X11-WAYLAND-REPLACEMENT.md),
+переносимость — [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
 
-## Типографика и стиль
+## Шелл
 
-Индустриальная пара: **Stalinist One** (заголовки, тяжёлый конструктивизм) + **PT Mono**
-(телеметрия, машинка). Обе OFL, с кириллицей, вшиты в бинарь.
-Образец: [`docs/fonts.png`](docs/fonts.png).
+```ron
+bar: ( height: 40,
+       left:   [ Icon, Brand, Sep, Section ],
+       center: [ Layout ],
+       right:  [ Notifications, Sep, Peers, Medium, Loss, Temp, Battery, Clock("%H:%M") ] ),
+dock: Some(( height: 44, items: [ "ТЕРМИНАЛ", "СХЕМЫ", "ТЕЛЕМЕТРИЯ" ] )),
+```
+
+Полный справочник: [`docs/SHELL.md`](docs/SHELL.md).
+
+## Документы
+
+| Файл | О чём |
+|---|---|
+| [`docs/SHELL.md`](docs/SHELL.md) | конфиг, виджеты, уведомления, удалённые экраны |
+| [`docs/X11-WAYLAND-REPLACEMENT.md`](docs/X11-WAYLAND-REPLACEMENT.md) | матрица паритета с X11/Wayland |
+| [`docs/PORTABILITY.md`](docs/PORTABILITY.md) | что переносимо, что Linux-only |
+| [`docs/LINUX-SEAT.md`](docs/LINUX-SEAT.md) | запуск DRM/KMS-сессии на TTY |
+
+## Типографика
+
+**Stalinist One** (заголовки, тяжёлый конструктивизм) + **PT Mono** (телеметрия, машинка).
+Обе OFL, с кириллицей, вшиты в бинарь. Образец: [`docs/fonts.png`](docs/fonts.png).
 
 ## Статус
 
 | Готово | Дальше |
 |---|---|
 | сцена, камера, WM, LOD, мультимонитор | DRM-запуск на живом TTY |
-| Wayland-эндпоинт + Xwayland + буфер + DnD | GPU-плоскости (видео/3D) |
-| клавиатура, keymap клиентам, перетаскивание окон | IME и доступность |
+| Wayland-эндпоинт, Xwayland, буфер, DnD | GPU-плоскости (видео/3D) |
+| клавиатура, keymap клиентам, move/resize | IME и доступность |
 | Windows-мост (захват) | проброс ввода в захваченное окно |
-| сессия одной командой · шелл-конфиг · уведомления | звук на Linux, лаунчер, сеть в панели |
+| шелл из конфига, уведомления, звук | звук на Linux, лаунчер |
+| удалённый экран по UDP | транспорт N-OSI с подписью и правами |
 
 ## Лицензия
 
-Двойная лицензия на выбор:
+Двойная, на выбор:
 
 | Лицензия | Файл | Что даёт |
 |---|---|---|
 | MIT | [`LICENSE-MIT`](LICENSE-MIT) | можно всё, включая закрытые продукты; сохрани копирайт |
 | Apache-2.0 | [`LICENSE-APACHE`](LICENSE-APACHE) | то же + явная патентная гарантия |
 
-Почему не AGPL: сетевой копилефт для десктоп-сервера отпугивает разработчиков приложений,
-а нам нужны чужие окна внутри. Композитор должен быть максимально встраиваемым.
-
-Шрифты — SIL OFL 1.1 (`crates/nosi-news-render/assets/OFL.txt`). Протокол Wayland —
-MIT (`wayland-protocols`). Вендорная копия `nosi-l5-surface` здесь под MIT/Apache;
-её исходный проект `n-osi` остаётся под AGPL-3.0 — это два разных выпуска одного кода.
+Шрифты — SIL OFL 1.1 (`crates/nosi-news-render/assets/OFL.txt`), протокол Wayland — MIT.
