@@ -43,6 +43,13 @@ pub const WM_BASE_VERSION: u32 = 1;
 pub const OUTPUT_VERSION: u32 = 4;
 pub const SEAT_VERSION: u32 = 7;
 pub const DATA_DEVICE_VERSION: u32 = 3;
+
+/// Что делает пользователь с окном: тянет или ресайзит.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragKind {
+    Move { node: u32 },
+    Resize { node: u32 },
+}
 /// Логический размер выхода (экран seat'а); в реальной сессии — из DRM-режима.
 pub const SCREEN_W: i32 = 1920;
 pub const SCREEN_H: i32 = 1080;
@@ -87,6 +94,10 @@ pub struct State {
     devices: Vec<WlDataDevice>,
     /// Текущее содержимое буфера: источник + объявленные MIME-типы.
     selection: Option<(WlDataSource, Vec<String>)>,
+    /// Интерактивное перемещение/ресайз окна (xdg_toplevel.move/resize).
+    drag: Option<DragKind>,
+    /// Последняя позиция указателя (для дельт при перетаскивании).
+    pointer: (f64, f64),
 }
 
 impl State {
@@ -103,6 +114,8 @@ impl State {
             last_surface: None,
             devices: Vec::new(),
             selection: None,
+            drag: None,
+            pointer: (0.0, 0.0),
         }
     }
 
@@ -469,8 +482,16 @@ impl Dispatch<XdgToplevel, ToplevelData> for State {
                 }
             }
             xdg_toplevel::Request::SetAppId { .. } => {}
-            xdg_toplevel::Request::Move { .. } | xdg_toplevel::Request::Resize { .. } => {
-                // перетаскивание/ресайз — следующий шаг (нужен wl_seat с serial)
+            xdg_toplevel::Request::Move { seat: _, serial } => {
+                // serial обязан быть от события ввода — иначе композитор игнорирует
+                if serial != 0 {
+                    state.drag = Some(DragKind::Move { node: _data.node });
+                }
+            }
+            xdg_toplevel::Request::Resize { seat: _, serial, edges: _, .. } => {
+                if serial != 0 {
+                    state.drag = Some(DragKind::Resize { node: _data.node });
+                }
             }
             xdg_toplevel::Request::SetMaximized { .. }
             | xdg_toplevel::Request::UnsetMaximized { .. }
@@ -912,8 +933,23 @@ impl Host {
         n
     }
 
-    /// Указатель: движение в мировых координатах.
+    /// Указатель: движение в мировых координатах. Если идёт перетаскивание окна
+    /// (xdg_toplevel.move), узел сцены сдвигается на дельту.
     pub fn inject_pointer(&mut self, x: f64, y: f64) -> usize {
+        let (px, py) = self.state.pointer;
+        self.state.pointer = (x, y);
+        if let Some(kind) = self.state.drag {
+            let node = match kind {
+                DragKind::Move { node } | DragKind::Resize { node } => node,
+            };
+            if let Some(i) = self.state.scene.index_of(node) {
+                let (nx, ny) = (
+                    self.state.scene.x[i] + (x - px).round() as i64,
+                    self.state.scene.y[i] + (y - py).round() as i64,
+                );
+                let _ = self.state.scene.set_pos(node, nx, ny);
+            }
+        }
         let time = self.uptime_ms() as u32;
         let surface = self.state.last_surface.clone();
         let serial = self.state.next_serial();
@@ -928,6 +964,16 @@ impl Host {
         n
     }
 
+    /// Завершить перетаскивание (обычно на отпускании кнопки).
+    pub fn end_drag(&mut self) {
+        self.state.drag = None;
+    }
+
+    /// Что сейчас тянется (для тестов/диагностики).
+    pub fn drag_kind(&self) -> Option<DragKind> {
+        self.state.drag
+    }
+
     /// Кнопка мыши по evdev-коду (0x110 — левая, 0x111 — правая).
     pub fn inject_button(&mut self, code: u16, down: bool) -> usize {
         let serial = self.state.next_serial();
@@ -937,6 +983,9 @@ impl Host {
         } else {
             wl_pointer::ButtonState::Released
         };
+        if !down {
+            self.state.drag = None;
+        }
         let mut n = 0;
         for p in &self.state.pointers {
             p.button(serial, time, code as u32, st);
