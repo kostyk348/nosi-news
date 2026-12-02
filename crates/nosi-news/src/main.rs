@@ -40,6 +40,7 @@ fn main() {
     let mut zoom = 1.0f64;
     let mut pan = (0.0f64, 0.0f64);
     let mut wm_demo = false;
+    let mut config_path: Option<std::path::PathBuf> = None;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -71,8 +72,15 @@ fn main() {
                 capture_demo(&needle);
                 return;
             }
+            "--config" => {
+                config_path = Some(it.next().expect("--config путь").into());
+            }
+            "--shell-check" => {
+                shell_check(config_path.as_deref());
+                return;
+            }
             "--shell-demo" => {
-                shell_demo();
+                shell_demo(config_path.as_deref());
                 return;
             }
             "--duo" => {
@@ -760,10 +768,79 @@ fn capture_demo(needle: &str) {
     println!("мост: {source} {}×{} → {}", cap.w, cap.h, out.display());
 }
 
+/// Загрузить конфиг шелла: из файла, иначе встроенный.
+fn load_shell(path: Option<&std::path::Path>) -> nosi_shell::ShellConfig {
+    match path {
+        Some(p) => match std::fs::read_to_string(p) {
+            Ok(text) => match nosi_shell::ShellConfig::parse(&text) {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("конфиг {}: {e}
+беру встроенный", p.display());
+                    nosi_shell::ShellConfig::default_config()
+                }
+            },
+            Err(e) => {
+                eprintln!("конфиг {}: {e}
+беру встроенный", p.display());
+                nosi_shell::ShellConfig::default_config()
+            }
+        },
+        None => nosi_shell::ShellConfig::default_config(),
+    }
+}
+
+/// `--shell-check`: показать, что понял шелл, и предупредить о подозрительном.
+fn shell_check(path: Option<&std::path::Path>) {
+    use nosi_shell::Widget;
+    let cfg = load_shell(path);
+    let set = nosi_news_render::typeface::SETS[cfg.font_index()].label;
+    println!("конфиг: {} · шрифт: {set}", path.map(|p| p.display().to_string()).unwrap_or_else(|| "встроенный".into()));
+    println!("панель: {} px", cfg.bar.height);
+    let names = |ws: &[Widget]| {
+        ws.iter()
+            .map(|w| match w {
+                Widget::Label(t) => format!("Label(\"{t}\")"),
+                Widget::Clock(f) => format!("Clock({f})"),
+                Widget::Hint(t) => format!("Hint(\"{t}\")"),
+                other => format!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+    println!("  слева:  {}", names(&cfg.bar.left));
+    println!("  центр:  {}", names(&cfg.bar.center));
+    println!("  справа: {}", names(&cfg.bar.right));
+    match &cfg.dock {
+        Some(d) => println!("док: {} px, разделы: {}", d.height, d.items.join(" / ")),
+        None => println!("док: выключен"),
+    }
+    println!(
+        "уведомления: max {}, ttl {} мс, ширина {}",
+        cfg.notifications.max, cfg.notifications.ttl_ms, cfg.notifications.width
+    );
+    // предупреждения — то, что пользователь чаще всего путает
+    let all: Vec<&Widget> = cfg.bar.left.iter().chain(&cfg.bar.center).chain(&cfg.bar.right).collect();
+    if !all.iter().any(|w| matches!(w, Widget::Clock(_))) {
+        println!("⚠ нет Clock — на панели не будет времени");
+    }
+    if cfg.notifications.max > 8 {
+        println!("⚠ max уведомлений > 8 — стопка займёт пол-экрана");
+    }
+    if cfg.bar.height < 28 || cfg.bar.height > 80 {
+        println!("⚠ высота панели {} px вне разумного диапазона 28..80", cfg.bar.height);
+    }
+    if cfg.installed_font_ok() {
+        println!("шрифт найден");
+    } else {
+        println!("⚠ font_set не найден в наборе — будет активный по умолчанию");
+    }
+}
+
 /// Витрина шелла: сцена + панель из конфига + уведомления.
-fn shell_demo() {
+fn shell_demo(path: Option<&std::path::Path>) {
     use nosi_news_render::portal::{draw_portal, Portals};
-    use nosi_shell::{Level, Notification, NotificationCenter, ShellConfig, ShellState};
+    use nosi_shell::{Level, Notification, NotificationCenter, ShellState};
 
     let mut scene = demo_scene();
     scene.add(42, 330, 300, "ТЕРМИНАЛ X11");
@@ -772,7 +849,7 @@ fn shell_demo() {
     let cam = Camera::new(0.0, 0.0, 1.0);
     let wm = Wm::new();
 
-    let cfg = ShellConfig::default_config();
+    let cfg = load_shell(path);
     let mut notes = NotificationCenter::new(cfg.notifications.max);
     notes.push(Notification::new("Сеть", "появился пир 0x1A2B на eth", Level::Info).at(0));
     notes.push(Notification::new("Давление", "4.6 бар → 5.2 бар, клапан 3", Level::Warn).at(200));
@@ -784,9 +861,13 @@ fn shell_demo() {
         medium: "eth".into(),
         loss_pct: 0.4,
         clock: "04:20".into(),
+        output_id: 0,
+        battery: Some(87),
+        temp_c: Some(61),
+        section: "СЕКТОР 07".into(),
     };
 
-    let mut f = Frame::new(1280, 720);
+    let mut f = Frame::new(1280, 800);
     let order = wm.render_order(&scene);
     let _ = render_scene_ordered(&mut f, &scene, &cam, &order, None);
     let _ = draw_portal(&mut f, &scene, &cam, &portals, 42);
@@ -794,7 +875,7 @@ fn shell_demo() {
     let n = nosi_shell::render_shell(&mut f, &cfg, &st, &notes, 1_500);
     nosi_news_render::draw_status_bar(
         &mut f,
-        "SHELL: shell.ron · УВЕДОМЛЕНИЙ N · ВВОД: KEYMAP OK · ЗВУК: СИСТЕМНЫЙ",
+        "SHELL: shell.ron · ВВОД: KEYMAP OK · ЗВУК: СИСТЕМНЫЙ · КОНФИГ ПРОВЕРЯЕТСЯ --shell-check",
     );
     nosi_news_render::scanlines(&mut f);
     nosi_news_render::vignette(&mut f);

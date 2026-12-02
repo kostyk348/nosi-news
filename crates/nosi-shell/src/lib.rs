@@ -105,6 +105,20 @@ pub enum Widget {
     Label(String),
     /// Растяжка между виджетами.
     Spacer,
+    /// Вертикальный разделитель.
+    Sep,
+    /// Счётчик уведомлений.
+    Notifications,
+    /// Номер выхода (монитора).
+    Layout,
+    /// Заряд батареи, %.
+    Battery,
+    /// Температура узла, °C.
+    Temp,
+    /// Подсказка по клавишам.
+    Hint(String),
+    /// Название сектора/зоны (из состояния).
+    Section,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -113,6 +127,13 @@ pub struct Bar {
     pub left: Vec<Widget>,
     pub center: Vec<Widget>,
     pub right: Vec<Widget>,
+}
+
+/// Нижний док: крупные кнопки-разделы (как в QuickShell, только данные).
+#[derive(Debug, Clone, Deserialize)]
+pub struct Dock {
+    pub height: u32,
+    pub items: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -127,6 +148,8 @@ pub struct ShellConfig {
     pub font_set: String,
     pub theme: Theme,
     pub bar: Bar,
+    #[serde(default)]
+    pub dock: Option<Dock>,
     pub notifications: NotifCfg,
 }
 
@@ -138,6 +161,11 @@ impl ShellConfig {
 
     pub fn default_config() -> Self {
         Self::parse(DEFAULT_CONFIG).expect("встроенный shell.ron корректен")
+    }
+
+    /// Есть ли такой набор шрифтов (иначе берётся активный).
+    pub fn installed_font_ok(&self) -> bool {
+        typeface::SETS.iter().any(|s| s.id == self.font_set)
     }
 
     /// Найти индекс шрифтового набора по id (иначе активный по умолчанию).
@@ -159,6 +187,14 @@ pub struct ShellState {
     pub medium: String,
     pub loss_pct: f32,
     pub clock: String,
+    /// Номер текущего выхода (для мультимонитора).
+    pub output_id: u32,
+    /// Заряд батареи, % (None — нет батареи).
+    pub battery: Option<u8>,
+    /// Температура узла, °C.
+    pub temp_c: Option<i32>,
+    /// Текущий сектор/зона.
+    pub section: String,
 }
 
 // ---------------------------------------------------------------- отрисовка
@@ -172,6 +208,19 @@ fn widget_text(w: &Widget, st: &ShellState) -> String {
         Widget::Loss => format!("ПОТЕРИ {:.1}%", st.loss_pct),
         Widget::Clock(_) => st.clock.clone(),
         Widget::Label(s) => s.clone(),
+        Widget::Hint(s) => s.clone(),
+        Widget::Sep => String::new(),
+        Widget::Notifications => String::new(),
+        Widget::Layout => format!("ВЫХОД {}", st.output_id),
+        Widget::Battery => match st.battery {
+            Some(b) => format!("БАТ {b}%"),
+            None => "ПИТАНИЕ".into(),
+        },
+        Widget::Section => st.section.clone(),
+        Widget::Temp => match st.temp_c {
+            Some(t) => format!("{t}°C"),
+            None => String::new(),
+        },
     }
 }
 
@@ -210,6 +259,23 @@ pub fn render_shell(
                 x += 18;
             }
             Widget::Spacer => x += 12,
+            Widget::Sep => {
+                f.rect(x + 4, 10, 1, bar_h - 22, pal.border);
+                x += 14;
+            }
+            Widget::Notifications => {
+                let t = format!("{}", notes.len());
+                let tw = typeface::draw_in(
+                    set,
+                    f,
+                    x,
+                    (bar_h - 12) / 2 + 1,
+                    &t,
+                    &TextStyle::mono(10.0, pal.accent).weight(typeface::Weight::Bold),
+                ) as i32;
+                f.rect(x + tw + 4, (bar_h - 8) / 2, 6, 6, pal.accent);
+                x += tw + 20;
+            }
             other => {
                 let t = widget_text(other, st);
                 let stl = if matches!(other, Widget::Node) { &small } else { &mono };
@@ -223,6 +289,21 @@ pub fn render_shell(
     for w in cfg.bar.right.iter().rev() {
         if matches!(w, Widget::Spacer) {
             rx -= 12;
+            continue;
+        }
+        if matches!(w, Widget::Sep) {
+            rx -= 14;
+            f.rect(rx + 6, 10, 1, bar_h - 22, pal.border);
+            continue;
+        }
+        if matches!(w, Widget::Notifications) {
+            let t = format!("{}", notes.len());
+            let stl = TextStyle::mono(10.0, pal.accent).weight(typeface::Weight::Bold);
+            let tw = typeface::measure_in(set, &t, &stl) as i32;
+            rx -= tw + 10;
+            typeface::draw_in(set, f, rx + 10, (bar_h - 12) / 2 + 1, &t, &stl);
+            f.rect(rx, (bar_h - 8) / 2, 6, 6, pal.accent);
+            rx -= 14;
             continue;
         }
         let t = widget_text(w, st);
@@ -240,7 +321,9 @@ pub fn render_shell(
         }
     }
 
-    // центральный блок
+    // центральный блок — только если реально влезает между левым и правым
+    let left_end = x;
+    let right_start = rx;
     let center: String = cfg
         .bar
         .center
@@ -251,7 +334,45 @@ pub fn render_shell(
     if !center.trim().is_empty() {
         let stl = TextStyle::display(11.0, pal.accent).tracking(1.6);
         let tw = typeface::measure_in(set, &center, &stl) as i32;
-        typeface::draw_in(set, f, (f.w as i32 - tw) / 2, (bar_h - 14) / 2, &center, &stl);
+        let avail = right_start - left_end - 16;
+        if tw <= avail {
+            let cx = left_end + (right_start - left_end - tw) / 2;
+            typeface::draw_in(set, f, cx, (bar_h - 14) / 2, &center, &stl);
+        }
+    }
+
+    // док снизу: кнопки-разделы по центру
+    if let Some(dock) = &cfg.dock {
+        if !dock.items.is_empty() {
+            let h = dock.height.max(28) as i32;
+            let y = f.h as i32 - 22 - h - 8;
+            let pad = 10i32;
+            let item_w: Vec<i32> = dock
+                .items
+                .iter()
+                .map(|it| typeface::measure_in(set, it, &TextStyle::mono(10.0, pal.text)) as i32 + 24)
+                .collect();
+            let total: i32 = item_w.iter().sum::<i32>() + pad * 2;
+            let x0 = (f.w as i32 - total) / 2;
+            f.rect(x0, y, total, h, pal.panel_dark);
+            f.rect(x0, y, total, 1, pal.danger);
+            f.rect(x0, y + h - 1, total, 1, pal.border);
+            let mut bx = x0 + pad;
+            for (i, it) in dock.items.iter().enumerate() {
+                let w = item_w[i];
+                f.rect(bx, y + 4, w - 8, h - 9, pal.panel);
+                f.rect(bx, y + 4, w - 8, 1, pal.border);
+                typeface::draw_in(
+                    set,
+                    f,
+                    bx + 8,
+                    y + (h - 12) / 2 + 1,
+                    &it.to_uppercase(),
+                    &TextStyle::mono(9.5, pal.text).tracking(0.6),
+                );
+                bx += w;
+            }
+        }
     }
 
     // уведомления: колонка справа под панелью

@@ -7,7 +7,7 @@
 use crate::{visible_nodes, Camera, Lod};
 
 /// Один выход: экран в мировых координатах.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Output {
     pub id: u32,
     /// Левый верхний угол экрана в мире.
@@ -17,16 +17,30 @@ pub struct Output {
     pub height: u32,
     /// HiDPI: 1.0 = обычный, 2.0 = retina.
     pub scale: f64,
+    /// Если задан — экран физически у другого узла N-OSI: мы видим его мир
+    /// по реплицированной сцене (дельты), а не по локальному DRM.
+    pub remote: Option<String>,
 }
 
 impl Output {
     pub fn new(id: u32, x: i64, y: i64, width: u32, height: u32) -> Self {
-        Self { id, x, y, width, height, scale: 1.0 }
+        Self { id, x, y, width, height, scale: 1.0, remote: None }
     }
 
     pub fn with_scale(mut self, scale: f64) -> Self {
         self.scale = scale.max(0.5);
         self
+    }
+
+    /// Экран, физически подключённый к другому узлу: его картинка приходит
+    /// репликацией сцены, а не местным DRM-выходом.
+    pub fn remote(mut self, node: &str) -> Self {
+        self.remote = Some(node.to_string());
+        self
+    }
+
+    pub fn is_remote(&self) -> bool {
+        self.remote.is_some()
     }
 
     pub fn contains(&self, wx: i64, wy: i64) -> bool {
@@ -135,6 +149,16 @@ mod tests {
     fn bounds_cover_all_outputs() {
         let l = two_screens();
         assert_eq!(l.bounds(), Some((0, 0, 1920 + 1280, 1080)));
+    }
+
+    #[test]
+    fn remote_outputs_are_marked() {
+        let mut l = Layout::single(1280, 720);
+        l.add(Output::new(2, 1280, 0, 1920, 1080).remote("node-b"));
+        let remote: Vec<_> = l.outputs.iter().filter(|o| o.is_remote()).map(|o| o.id).collect();
+        assert_eq!(remote, vec![2]);
+        assert_eq!(l.outputs[1].remote.as_deref(), Some("node-b"));
+        assert!(!l.outputs[0].is_remote());
     }
 
     #[test]

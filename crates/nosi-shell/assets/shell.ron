@@ -1,24 +1,37 @@
-// shell.ron — конфиг по умолчанию. Меняй что угодно: цвета, состав панели, шрифт.
-
+// shell.ron — конфиг шелла. Меняй значения и порядок виджетов, пересборка не нужна.
+// Проверка: nosi-news --shell-check --config <путь>
 (
+    // шрифтовой набор: stalinist | tektur | unbounded | ptm
     font_set: "stalinist",
+
+    // палитра: любые #rrggbb
     theme: (
-        bg:       "#07090b",
-        panel:    "#161b22",
+        bg:         "#07090b",
+        panel:      "#161b22",
         panel_dark: "#080a0d",
-        border:   "#222b34",
-        text:     "#cfd6dd",
-        muted:    "#6c7a88",
-        accent:   "#ffb454",
-        ok:       "#6fd3a6",
-        warn:     "#ffb454",
-        danger:   "#e8532f",
+        border:     "#222b34",
+        text:      "#cfd6dd",
+        muted:     "#6c7a88",
+        accent:    "#ffb454",
+        ok:        "#6fd3a6",
+        warn:      "#ffb454",
+        danger:    "#e8532f",
     ),
+
+    // панель сверху: left / center / right — порядок виджетов = порядок на экране
     bar: (
         height: 40,
-        left:   [ Icon, Brand, Node ],
-        center: [ Spacer, Label("СЕКТОР 07 / РЕАКТОРНЫЙ ОТСЕК"), Spacer ],
-        right:  [ Peers, Medium, Loss, Clock("%H:%M") ],
+        left:   [ Icon, Brand, Sep, Section ],
+        center: [ Layout ],
+        right:  [ Notifications, Sep, Peers, Medium, Loss, Temp, Battery, Clock("%H:%M") ],
     ),
-    notifications: ( max: 4, ttl_ms: 8000, width: 320 ),
+
+    // нижний док: разделы, а не приложения (запуск — следующий шаг)
+    dock: Some((
+        height: 44,
+        items: [ "ТЕРМИНАЛ", "СХЕМЫ", "ТЕЛЕМЕТРИЯ", "ЖУРНАЛ", "СЕТЬ" ],
+    )),
+
+    // уведомления: сколько держать, сколько живут, ширина карточки
+    notifications: ( max: 4, ttl_ms: 8000, width: 340 ),
 )

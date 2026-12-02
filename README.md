@@ -80,7 +80,11 @@ bar: ( height: 40,
 |---|---|
 | ![shell](docs/shell.png) | ![duo](docs/multimonitor.png) |
 
-Подробности и все ключи: [`docs/SHELL.md`](docs/SHELL.md).
+Подробности и все ключи: [`docs/SHELL.md`](docs/SHELL.md). Проверка своего конфига:
+`nosi-news --shell-check --config my.ron`.
+
+Мир один, поэтому **экран может быть удалённым**: `Output::remote("node-b")` — часть
+стола физически у другого узла, картинка приходит репликацией сцены (дельта окна — 22 Б).
 
 ## Быстрый старт
 
