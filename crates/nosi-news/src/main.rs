@@ -91,6 +91,11 @@ fn apply_keys(
                 let _ = wm.close_focused(scene);
                 typed.clear();
             }
+            KeyEvent::Command(Cmd::MoveWindow(dx, dy)) => {
+                // Super+Shift+стрелки: окно с фокусом идёт на шаг сетки,
+                // пиры получают ту же дельту, что и при перетаскивании
+                let _ = wm.nudge_focused(scene, dx, dy, wm.snap_grid.max(1));
+            }
             KeyEvent::Command(Cmd::ShowOverview) => {
                 // Super+↑: весь мир в кадре (было забинжено и мертво).
                 cam.fit(scene, screen.0, screen.1, 0.06);
@@ -1741,5 +1746,35 @@ mod keys_tests {
             assert!(nx >= x0 && nx + nw <= x1, "узел {i} не влез по X после обзора");
             assert!(ny >= y0 && ny + nh <= y1, "узел {i} не влез по Y после обзора");
         }
+    }
+
+    /// Super+Shift+стрелки: окно двигается с клавиатуры и остаётся на сетке.
+    #[test]
+    fn move_window_command_nudges_the_focused_window() {
+        let mut wm = Wm::new();
+        let mut scene = super::demo_scene();
+        let id = scene.ids[0];
+        wm.z = scene.ids.clone();
+        wm.focused = Some(id);
+        let i = scene.index_of(id).unwrap();
+        let (x0, y0) = (scene.x[i], scene.y[i]);
+        let mut cam = Camera::default();
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+
+        let _ = super::apply_keys(
+            vec![KeyEvent::Command(Command::MoveWindow(1, 0))],
+            &mut wm,
+            &mut scene,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (0, 0),
+            (1280, 720),
+        );
+        let step = wm.snap_grid.max(1);
+        assert_eq!(scene.x[i], x0 + step, "окно не сдвинулось на шаг сетки");
+        assert_eq!(scene.y[i], y0, "окно поехало не туда");
+        assert_eq!(scene.x[i] % step, x0 % step, "сдвиг обязан сохранять сетку");
     }
 }

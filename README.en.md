@@ -68,7 +68,7 @@ One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · 
 | | |
 |---|---|
 | Keyboard | physical codes, modifiers, CapsLock, **EN/RU** layouts, auto-repeat; the same command path drives `--window` and `--seat` |
-| Bindings | `Super+Esc` — quit, `Alt+Tab` / `Shift+Alt+Tab` — cycle every window, `Ctrl+Shift+Q` and `Alt+F4` — close the focused window, `Super+↑` — fit the whole world, `Super+↓` — default camera, `Super+←/→` — cycle, `Ctrl+=`/`Ctrl+-` — zoom, `Alt+Space` — layout |
+| Bindings | `Super+Esc` — quit, `Alt+Tab` / `Shift+Alt+Tab` — cycle every window, `Ctrl+Shift+Q` and `Alt+F4` — close the focused window, `Super+↑` — fit the whole world, `Super+↓` — default camera, `Super+←/→` — cycle, `Super+Shift+arrows` — nudge the focused window by one grid step without a mouse, `Ctrl+=`/`Ctrl+-` — zoom, `Alt+Space` — layout |
 | For clients | `wl_seat`: XKB keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
 | Clipboard | `wl_data_device_manager`: selection and DnD, e2e A→B |
 

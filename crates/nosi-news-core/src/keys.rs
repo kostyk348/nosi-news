@@ -233,6 +233,8 @@ pub enum Command {
     ToggleLayout,
     CloseWindow,
     ShowOverview,
+    /// Сдвинуть окно с фокусом на шаг сетки (Super+Shift+стрелки).
+    MoveWindow(i8, i8),
 }
 
 /// Реестр сочетаний. По умолчанию — как ждут люди (как в i3/GNOME).
@@ -260,6 +262,11 @@ impl Bindings {
         b.bind(m(false, true, false, false), Key::Char(12), Command::ZoomIn); // Ctrl+=
         b.bind(m(false, true, false, false), Key::Char(13), Command::ZoomOut); // Ctrl+-
         b.bind(m(false, false, true, false), Key::Space, Command::ToggleLayout);
+        // Super+Shift+стрелки — сдвиг окна с фокусом на шаг сетки: без мыши
+        b.bind(m(true, false, false, true), Key::Left, Command::MoveWindow(-1, 0));
+        b.bind(m(true, false, false, true), Key::Right, Command::MoveWindow(1, 0));
+        b.bind(m(true, false, false, true), Key::Up, Command::MoveWindow(0, -1));
+        b.bind(m(true, false, false, true), Key::Down, Command::MoveWindow(0, 1));
         b
     }
 

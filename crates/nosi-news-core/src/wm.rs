@@ -75,6 +75,15 @@ impl Wm {
         Self { z: Vec::new(), focused: None, grab: None, agg: DeltaAgg::new(40), snap_grid: 8 }
     }
 
+    /// Сдвинуть окно с фокусом на `step` клеток сетки (по умолчанию 1 клетка).
+    /// Работает без мыши и присылает пирам ту же дельту, что и перетаскивание.
+    pub fn nudge_focused(&mut self, scene: &mut SceneGraph, dx: i8, dy: i8, step: i64) -> Option<Vec<u8>> {
+        let id = self.focused.or_else(|| self.z.last().copied())?;
+        let i = scene.index_of(id)?;
+        let (x, y) = (scene.x[i] + dx as i64 * step, scene.y[i] + dy as i64 * step);
+        scene.set_pos(id, x, y)
+    }
+
     /// Закрыть окно с фокусом: узел уходит из сцены, фокус переходит к верхнему
     /// из оставшихся. Возвращает id закрытого окна (для журнала/протокола).
     pub fn close_focused(&mut self, scene: &mut SceneGraph) -> Option<u32> {
@@ -246,6 +255,32 @@ mod tests {
         s.add(2, 20, 94, "PRESSURE 4.6 BAR");
         s.add(9, 420, 60, "NODE 3 ONLINE");
         s
+    }
+
+    #[test]
+    fn nudge_moves_the_focused_window_by_a_grid_step() {
+        let mut s = scene();
+        let mut wm = Wm::new();
+        wm.z = vec![1, 2];
+        wm.focused = Some(2);
+        let i = s.index_of(2).unwrap();
+        let (x0, y0) = (s.x[i], s.y[i]);
+
+        let delta = wm.nudge_focused(&mut s, 1, 0, 8).expect("дельта для пиров");
+        assert_eq!((s.x[i], s.y[i]), (x0 + 8, y0), "сдвиг вправо на клетку");
+        assert_eq!(delta.len(), 22, "дельта позиции — 22 байта");
+
+        wm.nudge_focused(&mut s, 0, -1, 8);
+        assert_eq!((s.x[i], s.y[i]), (x0 + 8, y0 - 8), "сдвиг вверх на клетку");
+
+        // без фокуса — двигаем верхнее окно из стопки
+        wm.focused = None;
+        assert!(wm.nudge_focused(&mut s, -1, 0, 8).is_some());
+
+        // пусто — None, без паники
+        let mut empty = Wm::new();
+        let mut s2 = scene();
+        assert!(empty.nudge_focused(&mut s2, 1, 1, 8).is_none());
     }
 
     #[test]
