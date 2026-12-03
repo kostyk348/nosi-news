@@ -171,7 +171,7 @@ for status. Rule: 60/30/10 areas and at most three chromatic colours per screen.
 | keyboard, client keymaps, move/resize | IME and accessibility |
 | Windows bridge (capture) | input forwarding into captured windows |
 | configurable shell, notifications, sound | sound on Linux, launcher |
-| remote screen over UDP | N-OSI transport with signing and capabilities |
+| remote screen: UDP and **N-OSI capsules** (`--push-scene`) | `read` capability per window, remote input |
 | X11 parity: **17 / 28** (5 partial, 6 missing) | DRM on TTY, GPU, IME, accessibility |
 
 ## License

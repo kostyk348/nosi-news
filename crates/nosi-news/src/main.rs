@@ -97,6 +97,11 @@ fn main() {
             "--seconds" => {
                 seconds = it.next().and_then(|v| v.parse().ok()).unwrap_or(10);
             }
+            "--push-scene" => {
+                let addr = it.next().expect("--push-scene 127.0.0.1:7201");
+                push_scene(&addr);
+                return;
+            }
             "--view-demo" => {
                 view_demo();
                 return;
@@ -1145,4 +1150,42 @@ fn view_remote(host: &str, seconds: u64) {
     let out = std::path::PathBuf::from("docs/view-live.png");
     f.save_png(&out).expect("view png");
     println!("состояние: {} объектов, дельт {deltas} → {}", local.ids.len(), out.display());
+}
+
+/// Хост сцены для удалённого экрана через N-OSI: не слушает порт, а шлёт снимок и
+/// дельты в мост узла (`nosi-tund --scene`). Мост заворачивает эти байты в капсулы.
+fn push_scene(addr: &str) {
+    use nosi_news_proto::feed;
+    use std::net::UdpSocket;
+
+    let bridge: std::net::SocketAddr = addr.parse().expect("--push-scene ip:port");
+    let sock = UdpSocket::bind("127.0.0.1:0").expect("bind");
+    sock.set_nonblocking(true).ok();
+    println!("сцена → мост {bridge} (локальный порт {})", sock.local_addr().unwrap());
+
+    let mut scene = demo_scene();
+    let mut step: i64 = 0;
+    let mut last_snap = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut buf = [0u8; 2048];
+    loop {
+        // HELLO от зрителя приходит через мост: отвечаем снимком
+        while let Ok((n, from)) = sock.recv_from(&mut buf) {
+            if n == 1 && buf[0] == feed::TAG_HELLO {
+                let _ = sock.send_to(&feed::snapshot(&scene), from);
+                println!("зритель {from}: отправлен снимок");
+            }
+        }
+        // периодический снимок — для тех, кто подключился позже
+        if last_snap.elapsed() > std::time::Duration::from_millis(700) {
+            let _ = sock.send_to(&feed::snapshot(&scene), bridge);
+            last_snap = std::time::Instant::now();
+        }
+        step += 1;
+        let x = 20 + (step % 40) * 12;
+        let y = 94 + ((step / 2) % 20) * 6;
+        if let Some(d) = scene.set_pos(2, x, y) {
+            let _ = sock.send_to(&feed::deltas(&[d]), bridge);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
 }
