@@ -175,3 +175,21 @@ fn parity_matrix_counts_are_reported_consistently() {
         assert!(doc.contains(mark), "в матрице паритета нет статуса {mark}");
     }
 }
+
+#[test]
+fn performance_numbers_are_documented_with_the_command_to_reproduce_them() {
+    // Числа в README стареют молча. Тест не сверяет их (машина CI другая),
+    // но требует, чтобы раздел замеров и команда для повторного прогона были.
+    for (readme, heading) in [("README.md", "## Замеры"), ("README.en.md", "## Measurements")] {
+        let text = read(readme);
+        assert!(text.contains(heading), "{readme}: пропал раздел «{heading}»");
+        assert!(
+            text.contains("--probe"),
+            "{readme}: в замерах нет команды --probe, числа нечем воспроизвести"
+        );
+        assert!(
+            text.contains("p50"),
+            "{readme}: замеры без p50 — нельзя судить о типичном кадре"
+        );
+    }
+}

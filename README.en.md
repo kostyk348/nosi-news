@@ -128,6 +128,21 @@ cargo run -p nosi-news -- --seat                         # DRM/KMS session (docs
 
 ---
 
+## Measurements
+
+Hot path (culling → LOD → rasterisation), 1920×1080, release build, single core,
+whole frame ready at `p50`:
+
+```
+./target/release/nosi-news --probe
+probe full LOD:   72/1000 visible,   p50 2.76 ms, p95 3.28 ms, max 10.36 ms, ≈363 fps
+probe overview:   1000/1000 visible, p50 1.25 ms, p95 1.37 ms, max  1.42 ms, ≈800 fps
+probe LOD Badge:  1000/1000 visible, p50 0.91 ms, p95 0.96 ms, max  0.97 ms, ≈1099 fps
+```
+
+Measured on: AMD Ryzen 7 7840HS, kernel 7.0.0, rustc 1.99.0.
+These numbers are from my run; yours will differ — the command is the same.
+
 ## Architecture
 
 ```
