@@ -111,6 +111,10 @@ fn main() {
                 a11y_serve();
                 return;
             }
+            "--hdr-demo" => {
+                hdr_demo();
+                return;
+            }
             "--gpu-probe" => {
                 gpu_probe();
                 return;
@@ -1440,4 +1444,59 @@ fn gpu_probe() {
     }
     #[cfg(not(feature = "egl"))]
     eprintln!("сборка без feature `egl`: cargo run --features egl -- --gpu-probe");
+}
+
+
+/// `--hdr-demo`: PQ → тонмаппинг в SDR, политика VRR и раскладка KMS-запроса.
+fn hdr_demo() {
+    use nosi_news_display::hdr::{pq_eotf, tonemap_srgb, HdrMeta};
+    use nosi_news_display::kms::{hdr_blob, request_hdr};
+    use nosi_news_display::vrr::{pick_refresh, VrrCap};
+
+    let meta = HdrMeta::pq_1000();
+    let mut f = Frame::new(1280, 800);
+    f.rect(0, 0, 1280, 800, [0x0d, 0x0f, 0x10]);
+
+    // Верхняя полоса: PQ-код, как он пришёл бы от HDR-источника
+    // Нижняя: тот же код, ужатый тонмаппингом в SDR (видно, что тени не проваливаются)
+    for x in 0..1280i32 {
+        let code = x as f32 / 1279.0;
+        let nits = pq_eotf(code);
+        let mapped = tonemap_srgb(nits, 1000.0);
+        let raw = (code * 255.0).round() as u8;
+        f.rect(x, 260, 1, 120, [raw, raw, raw]);
+        f.rect(x, 420, 1, 120, [mapped, mapped, mapped]);
+    }
+    let title = nosi_news_render::typeface::TextStyle::display(15.0, [0xeb, 0xd3, 0xa2]).tracking(1.0);
+    nosi_news_render::typeface::draw(&mut f, 40, 220, "PQ КОД → СЫРОЙ sRGB (клип)", &title);
+    nosi_news_render::typeface::draw(&mut f, 40, 380, "PQ → ТОНМАППИНГ 1000 НИТ → sRGB", &title);
+
+    let cap = VrrCap::new(48.0, 144.0, true);
+    let mut lines = vec![
+        format!(
+            "HDR: bpc {} · eotf PQ · BT2020_RGB · блоб {} Б",
+            meta.max_bpc,
+            hdr_blob(&meta).len()
+        ),
+        "VRR: панель 48–144 Гц, LFC включён".to_string(),
+    ];
+    for hz in [24.0_f32, 30.0, 60.0, 90.0, 144.0, 300.0] {
+        let p = pick_refresh(hz, cap);
+        lines.push(format!(
+            "  контент {:>5.1} Гц → {:>5.2} Гц × {}",
+            hz,
+            p.refresh_centihz as f32 / 100.0,
+            p.repeats
+        ));
+    }
+    let mono = nosi_news_render::typeface::TextStyle::mono(11.0, [0xa1, 0xa3, 0x9a]).tracking(0.2);
+    for (i, l) in lines.iter().enumerate() {
+        nosi_news_render::typeface::draw(&mut f, 60, 552 + i as i32 * 22, l, &mono);
+    }
+    nosi_news_render::draw_status_bar(&mut f, "HDR/VRR: МАТЕМАТИКА И KMS-ЗАПРОС · IOCTL DRM — НА НОУТЕ");
+    f.save_png(&std::path::PathBuf::from("docs/hdr-vrr.png")).expect("hdr png");
+    println!("HDR/VRR → docs/hdr-vrr.png");
+    for l in lines {
+        println!("{l}");
+    }
 }

@@ -13,7 +13,7 @@
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f81f7.svg)](#совместимость)
 [![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#совместимость)
 [![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#совместимость)
-[![tests](https://img.shields.io/badge/tests-82%20passing-3fa66a.svg)](#быстрый-старт)
+[![tests](https://img.shields.io/badge/tests-97%20passing-3fa66a.svg)](#быстрый-старт)
 [![release](https://img.shields.io/badge/release-v0.3.0-bb7125.svg)](https://github.com/kostyk348/nosi-news/releases/latest)
 
 [Сайт](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
@@ -115,6 +115,7 @@ cargo run -p nosi-news --features a11y -- --a11y-serve    # дерево на ш
 cargo run -p nosi-news --features egl -- --gpu-probe     # EGL: текстура плоскости, round-trip
 cargo run -p nosi-news -- --lock-demo                    # экран блокировки
 cargo run -p nosi-news -- --planes-demo                  # модель плоскостей (GPU-путь)
+cargo run -p nosi-news -- --hdr-demo                     # PQ/HLG, тонмаппинг, политика VRR
 cargo run -p nosi-news -- --view-demo                    # удалённый экран по UDP
 cargo run -p nosi-news -- --session                      # Wayland + Xwayland (Linux)
 cargo run -p nosi-news --features window -- --window     # живое окно на любой ОС

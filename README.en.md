@@ -13,7 +13,7 @@ One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · 
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f81f7.svg)](#compatibility)
 [![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#compatibility)
 [![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#compatibility)
-[![tests](https://img.shields.io/badge/tests-82%20passing-3fa66a.svg)](#quick-start)
+[![tests](https://img.shields.io/badge/tests-97%20passing-3fa66a.svg)](#quick-start)
 
 [Site](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
 
