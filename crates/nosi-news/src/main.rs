@@ -154,6 +154,10 @@ fn main() {
                     std::process::exit(2);
                 }
             }
+            "--version" | "-V" => {
+                println!("nosi-news {} (N-OSI NeWS)", env!("CARGO_PKG_VERSION"));
+                return;
+            }
             other => {
                 eprintln!("неизвестный аргумент {other}");
                 std::process::exit(2);

@@ -548,7 +548,7 @@ version = "0.1.0"
 
 [[package]]
 name = "nosi-news"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "minifb",
  "nosi-l5-surface",
@@ -563,21 +563,21 @@ dependencies = [
 
 [[package]]
 name = "nosi-news-capture"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "winapi",
 ]
 
 [[package]]
 name = "nosi-news-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nosi-l5-surface",
 ]
 
 [[package]]
 name = "nosi-news-display"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "drm",
  "evdev",
@@ -587,14 +587,14 @@ dependencies = [
 
 [[package]]
 name = "nosi-news-proto"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nosi-l5-surface",
 ]
 
 [[package]]
 name = "nosi-news-render"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fontdue",
  "nosi-l5-surface",
@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "nosi-news-wayland"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "memmap2",
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "nosi-shell"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nosi-news-render",
  "ron",
