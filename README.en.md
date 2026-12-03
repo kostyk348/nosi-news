@@ -66,8 +66,8 @@ One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · 
 
 | | |
 |---|---|
-| Keyboard | physical codes, modifiers, CapsLock, **EN/RU** layouts, auto-repeat |
-| Bindings | `Super+Esc`, `Alt+Tab`, `Ctrl+Shift+Q`, `Super+←/→`, `Ctrl+±`, `Super+Space` |
+| Keyboard | physical codes, modifiers, CapsLock, **EN/RU** layouts, auto-repeat; the same command path drives `--window` and `--seat` |
+| Bindings | `Super+Esc`, `Alt+Tab` (cycles every window: bottom rises, `Shift` reverses), `Ctrl+Shift+Q`, `Super+←/→`, `Ctrl+±`, `Super+Space` |
 | For clients | `wl_seat`: XKB keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
 | Clipboard | `wl_data_device_manager`: selection and DnD, e2e A→B |
 

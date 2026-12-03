@@ -75,6 +75,30 @@ impl Wm {
         Self { z: Vec::new(), focused: None, grab: None, agg: DeltaAgg::new(40), snap_grid: 8 }
     }
 
+    /// Перебор окон без потери окон из обхода.
+    ///
+    /// `dir = 1` — нижнее окно поднимается наверх (фокус получает оно),
+    /// `dir = -1` — верхнее уходит вниз, фокус получает новое верхнее.
+    /// Такой поворот стопки даёт стабильный цикл через ВСЕ окна: 1→2→3→1,
+    /// а не «прыжок» между двумя соседними. Возвращает id нового фокуса.
+    pub fn cycle_focus(&mut self, dir: i32) -> Option<u32> {
+        if self.z.is_empty() {
+            return None;
+        }
+        if dir >= 0 {
+            let id = self.z.remove(0);
+            self.z.push(id);
+            self.focused = Some(id);
+            Some(id)
+        } else {
+            let top = self.z.pop().expect("стопка не пуста");
+            self.z.insert(0, top);
+            let id = *self.z.last().expect("стопка не пуста");
+            self.focused = Some(id);
+            Some(id)
+        }
+    }
+
     /// Кто под курсором — нужно для подсветки наведения в живой сессии.
     pub fn target_under(&self, scene: &SceneGraph, cam: &Camera, sx: i32, sy: i32) -> Option<u32> {
         hit_test(scene, cam, sx, sy).map(|idx| scene.ids[idx])
@@ -207,6 +231,37 @@ mod tests {
         s.add(2, 20, 94, "PRESSURE 4.6 BAR");
         s.add(9, 420, 60, "NODE 3 ONLINE");
         s
+    }
+
+    #[test]
+    fn focus_cycles_through_every_window_and_wraps() {
+        let mut wm = Wm::new();
+        wm.z = vec![1, 2, 3]; // снизу вверх: 1, 2, 3 (верхнее — 3)
+        wm.focused = Some(3);
+
+        // вперёд: нижнее окно поднимается наверх — обход всех окон по кругу
+        assert_eq!(wm.cycle_focus(1), Some(1));
+        assert_eq!(wm.z, vec![2, 3, 1], "нижнее ушло наверх");
+        assert_eq!(wm.cycle_focus(1), Some(2));
+        assert_eq!(wm.cycle_focus(1), Some(3), "обход замкнулся на третьем");
+        assert_eq!(wm.z, vec![1, 2, 3], "стопка вернулась в исходный порядок");
+
+        // назад: верхнее уходит вниз, фокус — новое верхнее (2)
+        assert_eq!(wm.cycle_focus(-1), Some(2));
+        assert_eq!(wm.z, vec![3, 1, 2]);
+
+        let mut empty = Wm::new();
+        assert_eq!(empty.cycle_focus(1), None, "пустая стопка не падает");
+    }
+
+    #[test]
+    fn focus_cycle_starts_from_the_top_when_nothing_is_focused() {
+        let mut wm = Wm::new();
+        wm.z = vec![7, 8, 9];
+        assert_eq!(wm.cycle_focus(1), Some(7), "без фокуса поднимаем нижнее");
+        let mut wm2 = Wm::new();
+        wm2.z = vec![7, 8, 9];
+        assert_eq!(wm2.cycle_focus(-1), Some(8), "назад — новое верхнее");
     }
 
     #[test]

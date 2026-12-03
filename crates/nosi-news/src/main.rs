@@ -52,6 +52,48 @@ fn pointer_gain() -> f64 {
     }
 }
 
+/// Общая обработка команд клавиатуры для всех живых циклов (`--window`, `--seat`).
+/// Возвращает `true`, если пользователь попросил выйти.
+fn apply_keys(
+    evs: Vec<nosi_news_core::keys::KeyEvent>,
+    wm: &mut Wm,
+    cam: &mut Camera,
+    kb: &mut nosi_news_core::keys::Keyboard,
+    typed: &mut String,
+    cursor: (i32, i32),
+) -> bool {
+    use nosi_news_core::keys::{Command as Cmd, KeyEvent};
+    for ev in evs {
+        match ev {
+            KeyEvent::Command(Cmd::Quit) => return true,
+            KeyEvent::Command(Cmd::ResetCamera) => *cam = Camera::default(),
+            KeyEvent::Command(Cmd::ToggleLayout) => {
+                kb.toggle_layout();
+                typed.clear();
+            }
+            KeyEvent::Command(Cmd::ZoomIn) => {
+                let _ = wm.wheel(cam, cursor.0, cursor.1, 1.0);
+            }
+            KeyEvent::Command(Cmd::ZoomOut) => {
+                let _ = wm.wheel(cam, cursor.0, cursor.1, -1.0);
+            }
+            KeyEvent::Command(Cmd::FocusNext) => {
+                let _ = wm.cycle_focus(1);
+            }
+            KeyEvent::Command(Cmd::FocusPrev) => {
+                let _ = wm.cycle_focus(-1);
+            }
+            KeyEvent::Text(ch) => {
+                if typed.chars().count() < 64 {
+                    typed.push(ch);
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn main() {
     let mut out = std::path::PathBuf::from("news-desktop.png");
     let mut zoom = 1.0f64;
@@ -274,6 +316,7 @@ fn main() {
 /// Один и тот же цикл обрабатывает ввод, WM и рендер — ОС знает только бэкенд.
 #[cfg(feature = "window")]
 fn run_window(mut scene: SceneGraph) {
+    let mut typed = String::new();
     use nosi_news_display::map::{Btn, RawInput};
     use nosi_news_display::seat::{MinifbSeat, SeatBackend};
     use nosi_news_display::SeatMode;
@@ -328,7 +371,10 @@ fn run_window(mut scene: SceneGraph) {
                     let _ = wm.wheel(&mut cam, cx, cy, -1.0);
                 }
                 RawInput::Key { code, down } => {
-                    let _ = kb.feed(code, down, false);
+                    let evs = kb.feed(code, down, false);
+                    if apply_keys(evs, &mut wm, &mut cam, &mut kb, &mut typed, (cx, cy)) {
+                        break;
+                    }
                 }
                 _ => {}
             }
@@ -498,37 +544,9 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
                     let _ = wm.wheel(&mut cam, cx, cy, -1.0);
                 }
                 RawInput::Key { code, down } => {
-                    use nosi_news_core::keys::{Command as Cmd, KeyEvent};
-                    for ev in kb.feed(code, down, false) {
-                        match ev {
-                            KeyEvent::Command(Cmd::Quit) => return Ok(()),
-                            KeyEvent::Command(Cmd::ResetCamera) => cam = Camera::default(),
-                            KeyEvent::Command(Cmd::ToggleLayout) => {
-                                kb.toggle_layout();
-                                typed.clear();
-                            }
-                            KeyEvent::Command(Cmd::ZoomIn) => {
-                                let _ = wm.wheel(&mut cam, cx, cy, 1.0);
-                            }
-                            KeyEvent::Command(Cmd::ZoomOut) => {
-                                let _ = wm.wheel(&mut cam, cx, cy, -1.0);
-                            }
-                            KeyEvent::Command(Cmd::FocusNext) | KeyEvent::Command(Cmd::FocusPrev) => {
-                                // перебор окон: поднимаем следующее по z-порядку
-                                if !wm.z.is_empty() {
-                                    let step = if matches!(ev, KeyEvent::Command(Cmd::FocusNext)) { 1 } else { wm.z.len() - 1 };
-                                    let id = wm.z[(wm.z.len() - 1 + step) % wm.z.len()];
-                                    wm.raise(id);
-                                    wm.focused = Some(id);
-                                }
-                            }
-                            KeyEvent::Text(ch) => {
-                                if typed.len() < 64 {
-                                    typed.push(ch);
-                                }
-                            }
-                            _ => {}
-                        }
+                    let evs = kb.feed(code, down, false);
+                    if apply_keys(evs, &mut wm, &mut cam, &mut kb, &mut typed, (cx, cy)) {
+                        return Ok(());
                     }
                 }
                 _ => {}
@@ -1554,5 +1572,67 @@ fn hdr_demo() {
     println!("HDR/VRR → docs/hdr-vrr.png");
     for l in lines {
         println!("{l}");
+    }
+}
+
+#[cfg(test)]
+mod keys_tests {
+    use nosi_news_core::keys::{Command, Keyboard, KeyEvent};
+    use nosi_news_core::wm::Wm;
+    use nosi_news_core::Camera;
+
+    /// Общий путь клавиатуры: те же команды, что получают `--window` и `--seat`.
+    #[test]
+    fn quit_command_asks_the_loop_to_exit() {
+        let mut wm = Wm::new();
+        let mut cam = Camera::default();
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+        let quit = super::apply_keys(
+            vec![KeyEvent::Command(Command::Quit)],
+            &mut wm,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (0, 0),
+        );
+        assert!(quit, "Quit обязан завершать цикл");
+    }
+
+    #[test]
+    fn zoom_and_focus_commands_move_the_state() {
+        let mut wm = Wm::new();
+        wm.z = vec![1, 2, 3];
+        wm.focused = Some(3);
+        let mut cam = Camera::default();
+        let zoom0 = cam.zoom;
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+
+        let quit = super::apply_keys(
+            vec![
+                KeyEvent::Command(Command::ZoomIn),
+                KeyEvent::Command(Command::FocusNext),
+            ],
+            &mut wm,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (10, 10),
+        );
+        assert!(!quit);
+        assert!(cam.zoom > zoom0, "ZoomIn должен приблизить: {} -> {}", zoom0, cam.zoom);
+        assert_eq!(wm.focused, Some(1), "FocusNext поднимает нижнее окно");
+    }
+
+    #[test]
+    fn typed_text_is_collected_but_bounded() {
+        let mut wm = Wm::new();
+        let mut cam = Camera::default();
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+        let evs: Vec<KeyEvent> = (0..200).map(|_| KeyEvent::Text('a')).collect();
+        let _ = super::apply_keys(evs, &mut wm, &mut cam, &mut kb, &mut typed, (0, 0));
+        assert_eq!(typed.chars().count(), 64, "ввод ограничен 64 символами");
     }
 }
