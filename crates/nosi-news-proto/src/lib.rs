@@ -12,6 +12,8 @@
 use nosi_l5_surface::SceneGraph;
 
 pub mod feed;
+pub mod net;
+pub mod client;
 
 /// Верхний предел одного сообщения (защита от амплификации).
 pub const MAX_MSG: usize = 4096;
@@ -40,6 +42,8 @@ pub enum ServerMsg {
     /// Указатель в мировых координатах: приложение само решает, попало ли в его окно.
     Pointer { world_x: i64, world_y: i64, down: bool },
     Key { code: u16, down: bool },
+    /// Колесо над окном: `notches` > 0 — вверх. Координаты мировые.
+    Scroll { world_x: i64, world_y: i64, notches: i16 },
     /// Композитор просит закрыть окно (например, право отозвано).
     Close { node: u32 },
 }
@@ -135,6 +139,7 @@ pub const T_UNFOCUS: u8 = 104;
 pub const T_POINTER: u8 = 105;
 pub const T_KEY: u8 = 106;
 pub const T_CLOSE: u8 = 107;
+pub const T_SCROLL: u8 = 108;
 
 impl ClientMsg {
     pub fn encode(&self) -> Vec<u8> {
@@ -233,6 +238,12 @@ impl ServerMsg {
                 o.push(T_CLOSE);
                 o.extend_from_slice(&node.to_be_bytes());
             }
+            ServerMsg::Scroll { world_x, world_y, notches } => {
+                o.push(T_SCROLL);
+                o.extend_from_slice(&world_x.to_be_bytes());
+                o.extend_from_slice(&world_y.to_be_bytes());
+                o.extend_from_slice(&notches.to_be_bytes());
+            }
         }
         o
     }
@@ -260,6 +271,11 @@ impl ServerMsg {
             T_POINTER => ServerMsg::Pointer { world_x: r.u64()? as i64, world_y: r.u64()? as i64, down: r.u8()? != 0 },
             T_KEY => ServerMsg::Key { code: r.u16()?, down: r.u8()? != 0 },
             T_CLOSE => ServerMsg::Close { node: r.u32()? },
+            T_SCROLL => ServerMsg::Scroll {
+                world_x: r.u64()? as i64,
+                world_y: r.u64()? as i64,
+                notches: r.u16()? as i16,
+            },
             _ => return Err(ProtoErr::UnknownTag),
         };
         r.end()?;
@@ -383,6 +399,7 @@ mod tests {
             ServerMsg::Unfocus { node: 7 },
             ServerMsg::Pointer { world_x: -77, world_y: 88, down: true },
             ServerMsg::Key { code: 30, down: false },
+            ServerMsg::Scroll { world_x: 12, world_y: -34, notches: -2 },
             ServerMsg::Close { node: 7 },
         ];
         for m in msgs {

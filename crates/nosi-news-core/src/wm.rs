@@ -14,6 +14,8 @@ pub enum Action {
     SendDelta(Vec<u8>),
     /// Переместить камеру (панорамирование фона), в пикселях экрана.
     CameraPan { dx: f64, dy: f64 },
+    /// Прокрутка колесом до приложения: `> 0` — вверх.
+    SendScroll { node: u32, world_x: i64, world_y: i64, notches: i16 },
     /// Приблизить/отдалить (колесо): factor > 1 — ближе.
     CameraZoom { sx: i32, sy: i32, factor: f64 },
 }
@@ -231,6 +233,30 @@ impl Wm {
         vec![Action::CameraZoom { sx, sy, factor }]
     }
 
+    /// Колесо с маршрутизацией: над окном и без Ctrl — прокрутка приложению,
+    /// иначе (или с Ctrl) — зум мира. Так ожидают люди: колесо листает то, на что
+    /// смотрят, а масштаб — осознанное действие.
+    pub fn wheel_routed(
+        &mut self,
+        scene: &SceneGraph,
+        cam: &mut Camera,
+        sx: i32,
+        sy: i32,
+        notches: f64,
+        ctrl: bool,
+        app_attached: bool,
+    ) -> Vec<Action> {
+        // Если приложение не подключено, листать некому — колесо остаётся зумом.
+        if !ctrl && app_attached {
+            if let Some(node) = self.target_under(scene, cam, sx, sy) {
+                let (wx, wy) = cam.screen_to_world(sx, sy);
+                let n = notches.round().clamp(-128.0, 127.0) as i16;
+                return vec![Action::SendScroll { node, world_x: wx, world_y: wy, notches: n }];
+            }
+        }
+        self.wheel(cam, sx, sy, notches)
+    }
+
     pub fn is_grabbing_window(&self) -> bool {
         matches!(self.grab, Some(Grab::Window { .. }))
     }
@@ -255,6 +281,42 @@ mod tests {
         s.add(2, 20, 94, "PRESSURE 4.6 BAR");
         s.add(9, 420, 60, "NODE 3 ONLINE");
         s
+    }
+
+    #[test]
+    fn wheel_over_a_window_scrolls_it_and_ctrl_wheel_zooms() {
+        let cam = Camera::default();
+        let s = scene();
+        let mut wm = Wm::new();
+        let mut cam = cam;
+
+        // (20..128 x, 60..82 y) — окно 1
+        let acts = wm.wheel_routed(&s, &mut cam, 40, 70, -2.0, false, true);
+        match acts.as_slice() {
+            [Action::SendScroll { node, notches, .. }] => {
+                assert_eq!(*node, 1, "прокрутка ушла не тому окну");
+                assert_eq!(*notches, -2);
+            }
+            other => panic!("ожидали SendScroll, получили {other:?}"),
+        }
+
+        // тот же жест с Ctrl — масштаб мира
+        let zoom0 = cam.zoom;
+        let acts = wm.wheel_routed(&s, &mut cam, 40, 70, -2.0, true, true);
+        assert!(matches!(acts.as_slice(), [Action::CameraZoom { .. }]), "Ctrl+колесо — зум");
+        assert!(cam.zoom < zoom0, "колесо вниз с Ctrl отдаляет");
+
+        // над пустым местом — тоже зум
+        let acts = wm.wheel_routed(&s, &mut cam, 4000, 4000, 1.0, false, true);
+        assert!(matches!(acts.as_slice(), [Action::CameraZoom { .. }]));
+
+        // приложение не подключено — листать некому, работает зум (поведение
+        // не хуже прежнего, а не «колесо в пустоту»)
+        let acts = wm.wheel_routed(&s, &mut cam, 40, 70, -2.0, false, false);
+        assert!(
+            matches!(acts.as_slice(), [Action::CameraZoom { .. }]),
+            "без подключённого приложения колесо обязано масштабировать"
+        );
     }
 
     #[test]

@@ -125,6 +125,7 @@ cargo run -p nosi-news -- --seat                         # DRM/KMS session (docs
 | `--session` | Wayland endpoint + Xwayland + scene in one command |
 | `--serve-scene`, `--view` | serve and receive the world over UDP |
 | `--seat` | real DRM/KMS output (Linux, needs a TTY) |
+| `--input-demo` | show the input chain: a WM action → protocol message → TCP → portal state |
 | `--pointer-gain N` | pointer gain for `--seat`/`--window`: 1.0 = raw evdev deltas, 2.0 = twice as fast (on 4K it is close to mandatory) |
 
 ---
@@ -143,6 +144,30 @@ probe LOD Badge:  1000/1000 visible, p50 0.91 ms, p95 0.96 ms, max  0.97 ms, ≈
 
 Measured on: AMD Ryzen 7 7840HS, kernel 7.0.0, rustc 1.99.0.
 These numbers are from my run; yours will differ — the command is the same.
+
+## Input reaching the app
+
+`nosi-news-proto` is not just `encode`/`decode`: it has a transport (frames of
+`u32` length + body over TCP, with a hard frame cap) and a consumer —
+`client::PortalState`, the window state of an application. The chain is checked by one
+command, no display needed:
+
+```
+$ ./target/release/nosi-news --input-demo
+portal: Hello { name: "TERM" }
+=== WHAT REACHED THE PORTAL ===
+messages applied:   5
+focus:              Some(11)
+cursor:             (2500, 900) (button false)
+scroll, lines:      -6
+keys accepted:      1 (last 30)
+close:              Some(11)
+portal replies:     [Ack { seq: 0 }]
+```
+
+The wheel is routed by intent: over a window without `Ctrl` it scrolls the app; with
+`Ctrl` or over empty space it zooms the world (`Wm::wheel_routed`). With no app attached
+there is nobody to scroll, so the wheel stays a zoom — not "a wheel into the void".
 
 ## Architecture
 

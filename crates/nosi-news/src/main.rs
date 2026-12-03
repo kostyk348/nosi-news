@@ -111,6 +111,84 @@ fn apply_keys(
     false
 }
 
+/// Показать цепочку ввода целиком: действие WM → сообщение протокола → TCP →
+/// состояние портала. Без дисплея, на loopback — чтобы «ввод доходит» было
+/// проверяемо, а не обещано.
+fn input_demo() {
+    use nosi_news_proto::client::PortalState;
+    use nosi_news_proto::net::{recv_server, send_server};
+    use nosi_news_proto::{ClientMsg, ServerMsg};
+    use std::net::{TcpListener, TcpStream};
+    use std::thread;
+
+    let mut scene = demo_scene();
+    let mut cam = Camera::default();
+    let mut wm = Wm::new();
+    wm.z = scene.ids.clone();
+    let node = *scene.ids.last().expect("в сцене есть узлы");
+    wm.focused = Some(node);
+
+    // 1) композитор решает, что делать с колесом над окном
+    let i = scene.index_of(node).expect("узел в сцене");
+    let (wx, wy, ww, _) = nosi_news_core::card_rect(&scene, i);
+    let (cx, cy) = cam.world_to_screen(wx + ww / 2, wy + 8);
+    let actions = wm.wheel_routed(&scene, &mut cam, cx, cy, -2.0, false, true);
+
+    // 2) сообщения для портала
+    let mut msgs: Vec<ServerMsg> = Vec::new();
+    for a in &actions {
+        match a {
+            Action::SendScroll { node, world_x, world_y, notches } => msgs.push(ServerMsg::Scroll {
+                world_x: *world_x,
+                world_y: *world_y,
+                notches: *notches,
+            }),
+            _ => {}
+        }
+    }
+    msgs.push(ServerMsg::Focus { node });
+    msgs.push(ServerMsg::Pointer { world_x: wx, world_y: wy, down: false });
+    msgs.push(ServerMsg::Key { code: 30, down: true }); // 'A'
+    msgs.push(ServerMsg::Close { node });
+
+    // 3) транспорт: настоящий сокет на loopback
+    let listener = TcpListener::bind("127.0.0.1:0").expect("слушатель на loopback");
+    let addr = listener.local_addr().expect("адрес");
+    let count = msgs.len();
+    let client = thread::spawn(move || {
+        let mut sock = TcpStream::connect(addr).expect("подключение портала");
+        // приложение представляется — как положено протоколом
+        nosi_news_proto::net::send_client(&mut sock, &ClientMsg::Hello { name: "TERM".into() })
+            .expect("hello");
+        let mut state = PortalState::new();
+        let mut replies = Vec::new();
+        for _ in 0..count {
+            let msg = recv_server(&mut sock).expect("сообщение композитора");
+            if let Some(reply) = state.apply(&msg) {
+                replies.push(reply);
+            }
+        }
+        (state, replies)
+    });
+
+    let (mut server, _) = listener.accept().expect("портал подключился");
+    let hello = nosi_news_proto::net::recv_client(&mut server).expect("hello");
+    println!("портал: {hello:?}");
+    for m in &msgs {
+        send_server(&mut server, m).expect("отправка");
+    }
+    let (state, replies) = client.join().expect("поток портала");
+
+    println!("=== ЧТО ДОШЛО ДО ПОРТАЛА ===");
+    println!("сообщений применено: {}", state.applied);
+    println!("фокус:              {:?}", state.focused);
+    println!("курсор:             {:?} (кнопка {})", state.cursor, state.down);
+    println!("прокрутка, строк:   {}", state.scroll_lines);
+    println!("клавиш принято:     {} (последняя {})", state.keys, state.last_key.unwrap_or(0));
+    println!("закрытие:           {:?}", state.closed);
+    println!("ответы портала:     {replies:?}");
+}
+
 fn main() {
     let mut out = std::path::PathBuf::from("news-desktop.png");
     let mut zoom = 1.0f64;
@@ -130,6 +208,10 @@ fn main() {
                 pan.1 = it.next().expect("--pan y").parse().expect("pan y");
             }
             "--wm-demo" => wm_demo = true,
+            "--input-demo" => {
+                input_demo();
+                return;
+            }
             "--pointer-gain" => {
                 let value: f64 = it.next().expect("--pointer-gain число").parse().expect("gain");
                 set_pointer_gain(value);
