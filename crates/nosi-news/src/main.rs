@@ -1053,7 +1053,11 @@ fn view_demo() {
         },
     );
     let order: Vec<usize> = (0..local.ids.len()).collect();
+    let portals = nosi_news_render::portal::Portals::default();
     let _ = render_scene_ordered(&mut f, &local, &cam, &order, None);
+    for node in portals.node_ids() {
+        let _ = nosi_news_render::portal::draw_portal(&mut f, &local, &cam, &portals, node);
+    }
     draw_minimap(&mut f, &local, &cam);
     nosi_news_render::draw_status_bar(
         &mut f,
@@ -1130,13 +1134,28 @@ fn view_remote(host: &str, seconds: u64, click: Option<(i32, i32)>) {
     }
 
     let mut local = SceneGraph::new();
-    let mut buf = [0u8; 8192];
+    let mut portals = nosi_news_render::portal::Portals::new();
+    let mut window_frames = 0usize;
+    let mut buf = [0u8; 65535];
     let mut deltas = 0usize;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds.max(1));
     while std::time::Instant::now() < deadline {
         match sock.recv_from(&mut buf) {
             Ok((n, from)) => {
                 let _ = from;
+                if let Some((node, w, h, png)) = feed::parse_window(&buf[..n]) {
+                    // общий кадр окна: кладём пиксели в Portal-узел сцены
+                    if local.ids.iter().all(|&id| id != node) {
+                        local.add(node, 520, 320, &format!("SHARED WINDOW {node}"));
+                    }
+                    if portals.attach_png(&local, node, png).is_ok() {
+                        window_frames += 1;
+                        if window_frames == 1 {
+                            println!("окно {node}: {w}×{h}, кадры приняты");
+                        }
+                    }
+                    continue;
+                }
                 match feed::apply(&mut local, &buf[..n]) {
                     Ok(k) => {
                         if buf[0] == feed::TAG_DELTAS {
@@ -1164,6 +1183,9 @@ fn view_remote(host: &str, seconds: u64, click: Option<(i32, i32)>) {
     );
     let order: Vec<usize> = (0..local.ids.len()).collect();
     let _ = render_scene_ordered(&mut f, &local, &cam, &order, None);
+    for node in portals.node_ids() {
+        let _ = nosi_news_render::portal::draw_portal(&mut f, &local, &cam, &portals, node);
+    }
     draw_minimap(&mut f, &local, &cam);
     nosi_news_render::draw_status_bar(
         &mut f,
@@ -1179,7 +1201,11 @@ fn view_remote(host: &str, seconds: u64, click: Option<(i32, i32)>) {
     if let Some((x, y)) = pos {
         println!("узел 2: ({x}, {y})");
     }
-    println!("состояние: {} объектов, дельт {deltas} → {}", local.ids.len(), out.display());
+    println!(
+        "состояние: {} объектов, дельт {deltas}, кадров окна {window_frames} → {}",
+        local.ids.len(),
+        out.display()
+    );
 }
 
 /// Хост сцены для удалённого экрана через N-OSI: не слушает порт, а шлёт снимок и
@@ -1194,6 +1220,9 @@ fn push_scene(addr: &str) {
     println!("сцена → мост {bridge} (локальный порт {})", sock.local_addr().unwrap());
 
     let mut scene = demo_scene();
+    // Шаринг окна: своя пиксель-поверхность (как Portal-узел), кадры — PNG.
+    let (win_w, win_h, win_png) = shared_window_frame();
+    scene.add(42, 520, 320, "SHARED WINDOW 42");
     let mut step: i64 = 0;
     // после первого ввода хост перестаёт «играть сцену»: управление у зрителя
     let mut manual = false;
@@ -1224,6 +1253,11 @@ fn push_scene(addr: &str) {
         // периодический снимок — для тех, кто подключился позже
         if last_snap.elapsed() > std::time::Duration::from_millis(700) {
             let _ = sock.send_to(&feed::snapshot(&scene), bridge);
+            // кадр окна: отдельный пакет, у него свой идентификатор узла
+            let _ = sock.send_to(
+                &feed::window_frame(42, win_w, win_h, &win_png),
+                bridge,
+            );
             last_snap = std::time::Instant::now();
         }
         if !manual {
@@ -1236,4 +1270,29 @@ fn push_scene(addr: &str) {
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
+}
+
+
+/// Небольшое «окно» для шаринга: рамка, заголовок и две строки телеметрии.
+fn shared_window_frame() -> (u16, u16, Vec<u8>) {
+    use nosi_news_render::typeface::{self, TextStyle};
+    let (w, h) = (320u32, 180u32);
+    let mut f = Frame::new(w, h);
+    f.rect(0, 0, w as i32, h as i32, [0x1a, 0x1f, 0x22]);
+    f.rect(0, 0, w as i32, 26, [0x0d, 0x0f, 0x10]);
+    f.rect(0, 26, w as i32, 1, [0x34, 0x45, 0x4c]);
+    f.rect(0, 0, 3, h as i32, [0xbb, 0x71, 0x25]);
+    typeface::draw_in(
+        0,
+        &mut f,
+        12,
+        8,
+        "SHARED WINDOW // NOSI NEWS",
+        &TextStyle::mono(10.0, [0xeb, 0xd3, 0xa2]).tracking(0.5),
+    );
+    typeface::draw_in(0, &mut f, 12, 48, "NODE 3475F98B", &TextStyle::mono(11.0, [0xb5, 0xde, 0xcc]));
+    typeface::draw_in(0, &mut f, 12, 74, "PRESSURE 4.6 BAR", &TextStyle::mono(11.0, [0xeb, 0xd3, 0xa2]));
+    typeface::draw_in(0, &mut f, 12, 100, "FLOW 12.4 M3H", &TextStyle::mono(11.0, [0xa1, 0xa3, 0x9a]));
+    typeface::draw_in(0, &mut f, 12, 140, "READ-ONLY SHARE", &TextStyle::mono(9.0, [0xbb, 0x71, 0x25]));
+    (w as u16, h as u16, f.to_png())
 }

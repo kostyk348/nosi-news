@@ -137,6 +137,20 @@ impl Frame {
     }
 
     /// Запись PNG (RGB→RGBA уже в буфере).
+    /// Кадр в память (PNG) — для шаринга окна по сети, без временных файлов.
+    pub fn to_png(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, self.w, self.h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            if let Ok(mut w) = enc.write_header() {
+                let _ = w.write_image_data(&self.rgba);
+            }
+        }
+        out
+    }
+
     pub fn save_png(&self, path: &std::path::Path) -> std::io::Result<()> {
         let file = std::fs::File::create(path)?;
         let w = std::io::BufWriter::new(file);

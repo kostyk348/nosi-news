@@ -11,7 +11,7 @@ nosi-news-render = { path = "../nosi-news-render" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-server = "0.31"
-wayland-protocols = { version = "0.31", features = ["server", "client"] }
+wayland-protocols = { version = "0.31", features = ["server", "client", "unstable"] }
 wayland-backend = "0.3"
 memmap2 = "0.9"
 xkbcommon = "0.8"

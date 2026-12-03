@@ -17,6 +17,8 @@ pub const TAG_HELLO: u8 = 2;
 pub const TAG_DELTAS: u8 = 3;
 /// Ввод с удалённого экрана: зритель → хост (мышь, кнопки).
 pub const TAG_INPUT: u8 = 4;
+/// Кадр одного окна (шаринг): `[5][node u32][w u16][h u16][PNG]`.
+pub const TAG_WINDOW: u8 = 5;
 
 /// Событие ввода: что именно случилось и где.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +66,37 @@ pub enum FeedErr {
     Truncated,
     BadTag,
     TooMany(u16),
+}
+
+/// Кадр одного окна: правом на просмотр управляет узел-хост, а мост может
+/// дополнительно фильтровать по `node` — снимок сцены пиксели не содержит.
+pub fn window_frame(node: u32, w: u16, h: u16, png: &[u8]) -> Vec<u8> {
+    let mut o = Vec::with_capacity(9 + png.len());
+    o.push(TAG_WINDOW);
+    o.extend_from_slice(&node.to_be_bytes());
+    o.extend_from_slice(&w.to_be_bytes());
+    o.extend_from_slice(&h.to_be_bytes());
+    o.extend_from_slice(png);
+    o
+}
+
+/// Разобрать кадр окна: `(node, w, h, png)`.
+pub fn parse_window(msg: &[u8]) -> Option<(u32, u16, u16, &[u8])> {
+    if msg.len() < 9 || msg[0] != TAG_WINDOW {
+        return None;
+    }
+    let node = u32::from_be_bytes(msg[1..5].try_into().ok()?);
+    let w = u16::from_be_bytes(msg[5..7].try_into().ok()?);
+    let h = u16::from_be_bytes(msg[7..9].try_into().ok()?);
+    Some((node, w, h, &msg[9..]))
+}
+
+/// Идентификатор узла в пакете окна (для фильтра прав на мосте).
+pub fn window_node(msg: &[u8]) -> Option<u32> {
+    if msg.len() < 5 || msg[0] != TAG_WINDOW {
+        return None;
+    }
+    Some(u32::from_be_bytes(msg[1..5].try_into().ok()?))
 }
 
 /// Снимок сцены целиком.
@@ -208,6 +241,19 @@ mod tests {
         let n = apply(&mut dst, &msg).expect("deltas");
         assert_eq!(n, 2);
         assert_eq!(src.state_hash(), dst.state_hash(), "дельты доехали");
+    }
+
+    #[test]
+    fn window_frame_roundtrip_and_node_filter() {
+        let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
+        let pkt = window_frame(42, 640, 480, &png);
+        let (node, w, h, body) = parse_window(&pkt).expect("frame");
+        assert_eq!((node, w, h), (42, 640, 480));
+        assert_eq!(body, &png[..]);
+        assert_eq!(window_node(&pkt), Some(42));
+        assert_eq!(parse_window(&pkt[..8]), None, "обрезанный пакет");
+        assert_eq!(window_node(b"  "), None, "чужой тег");
+        assert_eq!(parse_window(&window_frame(0, 0, 0, b"")), Some((0, 0, 0, &b""[..])));
     }
 
     #[test]

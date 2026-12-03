@@ -32,6 +32,10 @@ use wayland_server::protocol::wl_data_device::{self, WlDataDevice};
 use wayland_server::protocol::wl_data_device_manager::{self, WlDataDeviceManager};
 use wayland_server::protocol::wl_data_offer::{self, WlDataOffer};
 use wayland_server::protocol::wl_data_source::{self, WlDataSource};
+use wayland_protocols::wp::text_input::zv3::server::{
+    zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+    zwp_text_input_v3::{self, ZwpTextInputV3},
+};
 use wayland_server::{Client, DataInit, Dispatch, Display, DisplayHandle, GlobalDispatch, New, Resource, WEnum};
 
 use nosi_l5_surface::SceneGraph;
@@ -43,6 +47,8 @@ pub const WM_BASE_VERSION: u32 = 1;
 pub const OUTPUT_VERSION: u32 = 4;
 pub const SEAT_VERSION: u32 = 7;
 pub const DATA_DEVICE_VERSION: u32 = 3;
+/// zwp_text_input_manager_v3 (IME) — версия протокола.
+pub const TEXT_INPUT_VERSION: u32 = 1;
 
 /// Что делает пользователь с окном: тянет или ресайзит.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +97,8 @@ pub struct State {
     pointers: Vec<WlPointer>,
     last_surface: Option<WlSurface>,
     last_node: Option<u32>,
+    /// Подключённые text-input (IME): кому отправлять commit/preedit.
+    text_inputs: Vec<ZwpTextInputV3>,
     /// Подключённые data-device (для рассылки selection).
     devices: Vec<WlDataDevice>,
     /// Текущее содержимое буфера: источник + объявленные MIME-типы.
@@ -112,6 +120,7 @@ impl State {
         Self {
             scene: SceneGraph::new(),
             portals: Portals::new(),
+            text_inputs: Vec::new(),
             surfaces: HashMap::new(),
             next_node: 1000,
             serial: 0,
@@ -668,6 +677,67 @@ impl Dispatch<WlPointer, ()> for State {
 }
 
 
+// ---------- zwp_text_input_v3: IME (каркас) ----------
+
+impl GlobalDispatch<ZwpTextInputManagerV3, ()> for State {
+    fn bind(
+        _state: &mut Self,
+        _handle: &DisplayHandle,
+        _client: &Client,
+        resource: New<ZwpTextInputManagerV3>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<ZwpTextInputManagerV3, ()> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        _resource: &ZwpTextInputManagerV3,
+        request: zwp_text_input_manager_v3::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let zwp_text_input_manager_v3::Request::GetTextInput { id, seat: _ } = request {
+            let ti = data_init.init(id, ());
+            state.text_inputs.push(ti);
+        }
+    }
+}
+
+impl Dispatch<ZwpTextInputV3, ()> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        resource: &ZwpTextInputV3,
+        request: zwp_text_input_v3::Request,
+        _data: &(),
+        _dhandle: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            zwp_text_input_v3::Request::Destroy => {
+                state.text_inputs.retain(|t| t != resource);
+            }
+            // клиент сообщает, что поле ввода активно — с этого момента ему можно
+            // присылать preedit/commit. Остальное (surrounding text, content type)
+            // в каркасе не используется.
+            zwp_text_input_v3::Request::Enable
+            | zwp_text_input_v3::Request::Disable
+            | zwp_text_input_v3::Request::Commit
+            | zwp_text_input_v3::Request::SetSurroundingText { .. }
+            | zwp_text_input_v3::Request::SetTextChangeCause { .. }
+            | zwp_text_input_v3::Request::SetContentType { .. }
+            | zwp_text_input_v3::Request::SetCursorRectangle { .. } => {}
+            _ => {}
+        }
+    }
+}
+
 // ---------- wl_data_device_manager: буфер обмена ----------
 
 impl GlobalDispatch<WlDataDeviceManager, ()> for State {
@@ -925,6 +995,7 @@ impl Host {
         handle.create_global::<State, WlOutput, ()>(OUTPUT_VERSION, ());
         handle.create_global::<State, WlSeat, ()>(SEAT_VERSION, ());
         handle.create_global::<State, WlDataDeviceManager, ()>(DATA_DEVICE_VERSION, ());
+        handle.create_global::<State, ZwpTextInputManagerV3, ()>(TEXT_INPUT_VERSION, ());
         Ok(Self {
             display,
             state: State::new(),
@@ -1049,6 +1120,22 @@ impl Host {
     }
 
     /// Завершить перетаскивание (обычно на отпускании кнопки).
+    /// IME: отдать набранный текст (preedit + commit) всем подключённым полям ввода.
+    ///
+    /// Это каркас IME: протокол `zwp_text_input_v3` доводит строку до клиента,
+    /// а движок преобразования (раскладка/кандидаты) — следующий шаг.
+    pub fn ime_commit(&mut self, text: &str) -> usize {
+        let mut sent = 0;
+        for ti in &self.state.text_inputs {
+            ti.preedit_string(Some(String::new()), 0, 0);
+            ti.commit_string(Some(text.to_string()));
+            ti.done(0);
+            sent += 1;
+        }
+        let _ = self.display.flush_clients();
+        sent
+    }
+
     pub fn end_drag(&mut self) {
         self.state.drag = None;
     }
