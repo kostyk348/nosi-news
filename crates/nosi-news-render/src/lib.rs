@@ -153,6 +153,12 @@ impl Frame {
     }
 
     pub fn save_png(&self, path: &std::path::Path) -> std::io::Result<()> {
+        // демо-режимы пишут в docs/ из любого каталога — создаём папку сами
+        if let Some(dir) = path.parent() {
+            if !dir.as_os_str().is_empty() {
+                std::fs::create_dir_all(dir)?;
+            }
+        }
         let file = std::fs::File::create(path)?;
         let w = std::io::BufWriter::new(file);
         let mut enc = png::Encoder::new(w, self.w, self.h);
