@@ -37,8 +37,9 @@ Windows — DXGI/D3D-свопчейн или DIB + Raw Input + OLE-буфер; m
 и кладёт его Portal-узлом в сцену:
 
 ```bash
-nosi-news --capture-demo "Google Chrome"
-# мост: ОКНО «kostyk348/nosi-news - Google Chrome» 1295×687 → docs/capture-bridge.png
+nosi-news --capture-demo "Chromium"
+# мост: ОКНО «kostyk348/nosi-news - Chromium» 1295×687 → docs/capture-bridge.png
+# (подойдёт любой заголовок: Chromium, Notepad, xterm — имя окна это просто строка)
 ```
 
 Ограничение названо прямо: **ввод не пробрасывается** — смотреть можно, кликать в чужое

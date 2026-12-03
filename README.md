@@ -14,7 +14,7 @@
 [![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#совместимость)
 [![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#совместимость)
 [![tests](https://img.shields.io/badge/tests-97%20passing-3fa66a.svg)](#быстрый-старт)
-[![release](https://img.shields.io/badge/release-v0.3.0-bb7125.svg)](https://github.com/kostyk348/nosi-news/releases/latest)
+[![release](https://img.shields.io/badge/release-v0.6.1-bb7125.svg)](https://github.com/kostyk348/nosi-news/releases/latest)
 
 [Сайт](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
 
@@ -77,7 +77,7 @@
 |---|---|
 | Wayland | `wl_compositor`, `wl_shm`, `xdg_shell`, `wl_output`, `wl_seat`, `wl_data_device_manager` |
 | X11 | Xwayland поверх нашего сокета: `xdpyinfo` и окно `xeyes` в CI |
-| Windows | GDI `PrintWindow` → Portal-узел (`--capture-demo "Google Chrome"`) |
+| Windows | GDI `PrintWindow` → Portal-узел (`--capture-demo "Chromium"`) |
 | Ограничение | ввод в захваченное окно не пробрасывается (нужны хуки ОС) |
 
 ### Сеть и шелл
@@ -97,10 +97,10 @@
 
 | Платформа | Файл |
 |---|---|
-| Windows | `nosi-news-v0.3.0-win64.zip` (`nosi-news.exe`) |
-| Linux | `nosi-news-v0.3.0-linux-x86_64.tar.gz` |
+| Windows | `nosi-news-v0.6.1-win64.zip` (`nosi-news.exe`) |
+| Linux | `nosi-news-v0.6.1-linux-x86_64.tar.gz` |
 
-Проверка после скачивания: `nosi-news --version` → `nosi-news 0.3.0 (N-OSI NeWS)`.
+Проверка после скачивания: `nosi-news --version` → `nosi-news 0.6.1 (N-OSI NeWS)`.
 
 ## Быстрый старт
 
@@ -119,7 +119,7 @@ cargo run -p nosi-news -- --hdr-demo                     # PQ/HLG, тонмап�
 cargo run -p nosi-news -- --view-demo                    # удалённый экран по UDP
 cargo run -p nosi-news -- --session                      # Wayland + Xwayland (Linux)
 cargo run -p nosi-news --features window -- --window     # живое окно на любой ОС
-cargo run -p nosi-news -- --capture-demo "Google Chrome"  # мост к окну Windows
+cargo run -p nosi-news -- --capture-demo "Chromium"  # мост к окну Windows
 cargo run -p nosi-news -- --seat                         # DRM/KMS на TTY (docs/LINUX-SEAT.md)
 ```
 

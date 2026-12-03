@@ -1,0 +1,83 @@
+#!/usr/bin/env -S brev run
+# ux-audit.brev — измеримый аудит палитры и документации nosi-news.
+# Запуск: ./tools/ux-audit.brev
+#
+# Контраст по WCAG 2.1: относительная яркость через sRGB-гамму.
+# x^2.4 = x^2 * (x^(1/5))^2, корень пятой степени — методом Ньютона:
+# в языке нет pow/exp, обходимся арифметикой.
+caps(:fs).
+
+render = read("crates/nosi-news-render/src/lib.rs").
+readme = read("README.md").
+manifest = read("Cargo.toml").
+matrix = read("docs/X11-WAYLAND-REPLACEMENT.md").
+
+# ---------- разбор палитры из исходника ----------
+palette_line(name) = find("^pub const " + name + ":.*" render).
+palette_parts(name) = find_all("0x[0-9a-fA-F]+" palette_line(name)).
+hexval(c) = "0123456789abcdef"|index_of(lower(c)).
+hexnum(text) = hexval(slice(text 2 3)) * 16 + hexval(slice(text 3 4)).
+color(name) = list(hexnum(nth(palette_parts(name) 0)) hexnum(nth(palette_parts(name) 1)) hexnum(nth(palette_parts(name) 2))).
+
+# ---------- sRGB → линейная яркость ----------
+root5(x r n) = r when n >= 10.
+newton(x r) = (4.0 * r + x / (r * r * r * r)) / 5.0.
+root5(x r n) = root5(x newton(x r) (n + 1)).
+gam(x) = (x * x) * (root5(x 1.0 0) * root5(x 1.0 0)).
+srgb(c) = c / 12.92 when c <= 0.04045.
+srgb(c) = gam((c + 0.055) / 1.055).
+channel(rgb i) = srgb(int(nth(rgb i)) / 255.0).
+lum(rgb) = 0.2126 * channel(rgb 0) + 0.7152 * channel(rgb 1) + 0.0722 * channel(rgb 2).
+bigger(a b) = a when a >= b.
+bigger(a b) = b when true.
+smaller(a b) = b when a >= b.
+smaller(a b) = a when true.
+ratio(a b) = (bigger(a b) + 0.05) / (smaller(a b) + 0.05).
+contrast(fg bg) = ratio(lum(fg) lum(bg)).
+
+verdict(x) = "AAA" when x >= 7.0.
+verdict(x) = "AA" when x >= 4.5.
+verdict(x) = "AA-large" when x >= 3.0.
+verdict(x) = "FAIL" when true.
+mark(x) = "[ OK ] " when x >= 4.5.
+mark(x) = "[WARN] " when true.
+r2(x) = round(x * 100.0) / 100.0.
+row(label fg bg) = println(mark(contrast(fg bg)) + format("{} {}:1 {}", label r2(contrast(fg bg)) verdict(contrast(fg bg)))).
+
+# ---------- контраст ----------
+bg = color("BG").
+card = color("CARD").
+fg = color("FG").
+muted = color("MUT").
+accent = color("ACC").
+panel = color("PANEL").
+panel_dark = color("PANEL_DARK").
+text_col = color("TEXT").
+line = color("LINE").
+
+println("=== КОНТРАСТ (WCAG 2.1) ===").
+row("основной текст / фон   " fg bg).
+row("приглушённый / фон     " muted bg).
+row("акцент / фон           " accent bg).
+row("текст / панель         " text_col panel).
+row("границы / панель       " line panel).
+row("заголовок / тёмная шапка" text_col panel_dark).
+
+# ---------- документация ----------
+manifest_line = find("version = \"[0-9.]+" manifest).
+readme_line = find("release-v[0-9.]+" readme).
+manifest_version = find("[0-9]+\\.[0-9]+\\.[0-9]+" manifest_line).
+readme_version = find("[0-9]+\\.[0-9]+\\.[0-9]+" readme_line).
+println("").
+println("=== ДОКУМЕНТАЦИЯ ===").
+println(format("версия в Cargo.toml: {}", manifest_version)).
+println(format("версия в README:     {}", readme_version)).
+same = if readme_version = manifest_version then "[ OK ] README совпадает" else "[WARN] README расходится".
+println(same).
+chrome = len(find_all("Google Chrome" readme)).
+no_chrome = if chrome = 0 then "[ OK ] упоминаний Google Chrome нет" else format("[WARN] Google Chrome встречается {} раз", chrome).
+println(no_chrome).
+ok_marks = len(find_all("✅" matrix)).
+warn_marks = len(find_all("🟡" matrix)).
+todo_marks = len(find_all("⬜" matrix)).
+println(format("матрица: ✅ {}  🟡 {}  ⬜ {}", ok_marks warn_marks todo_marks)).

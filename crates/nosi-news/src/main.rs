@@ -516,7 +516,8 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
         let order = wm.render_order(&scene);
         let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
         draw_minimap(&mut f, &scene, &cam);
-        f.cursor(cx, cy);
+        // В живой сессии — обычная стрелка: с ней работают, а не любуются кадром.
+        f.pointer(cx, cy);
 
         // RGBA -> XRGB8888 (alpha 0xFF игнорируется KMS, но поле должно быть заполнено)
         let mut xrgb = Vec::with_capacity(f.rgba.len());

@@ -112,6 +112,38 @@ impl Frame {
         self.rect(x - 1, y - 1, 3, 3, ACC);
     }
 
+    /// Указатель-стрелка с горячей точкой в (x, y) — то, чем работают каждый
+    /// день. Перекрестие оставлено для демо-кадров, где нужен ровный прицел.
+    ///
+    /// Форма 7×11: контур белый, заливка тёмная, чтобы стрелка читалась и на
+    /// светлом окне, и на тёмном фоне. Горячая точка — самый кончик.
+    pub fn pointer(&mut self, x: i32, y: i32) {
+        // строки: 0 — кончик, дальше расширяется влево-вниз
+        const SHAPE: [&str; 11] = [
+            "X......",
+            "XX.....",
+            "XWX....",
+            "XWWX...",
+            "XWWWX..",
+            "XWWWWX.",
+            "XWWWWWX",
+            "XWWWXXX",
+            "XWXWX..",
+            "XX.XWX.",
+            "X...XWX",
+        ];
+        for (dy, row) in SHAPE.iter().enumerate() {
+            for (dx, ch) in row.chars().enumerate() {
+                let color = match ch {
+                    'X' => [0x0b, 0x0c, 0x0e],
+                    'W' => [0xf2, 0xf4, 0xf6],
+                    _ => continue,
+                };
+                self.put(x + dx as i32, y + dy as i32, color);
+            }
+        }
+    }
+
     /// Прямоугольник с рамкой (окно/карточка).
     fn card(&mut self, x: i32, y: i32, w: i32, h: i32) {
         self.rect(x, y, w, h, CARD);
@@ -416,13 +448,94 @@ pub fn draw_status_bar(f: &mut Frame, text: &str) {
 }
 
 /// Миникарта холста (Screen Space): все узлы мира + прямоугольник вьюпорта.
+///
+/// Три правила, которые чинят прежние баги:
+/// 1. В границы входит **и вьюпорт**: иначе при отдалении его рамка уезжала
+///    за пределы карты и рисовалась поверх интерфейса.
+/// 2. Масштаб квантуется (шаг 1.25×) — карта не дёргается, когда узел сдвинулся
+///    на единицу.
+/// 3. Всё рисуется только внутри карточки: `put`/`rect` клипаются её рамкой.
 pub fn draw_minimap(f: &mut Frame, scene: &SceneGraph, cam: &Camera) {
+    let Some(geometry) = minimap_geometry(scene, cam, f.w, f.h) else {
+        return;
+    };
+    let g = geometry;
+    f.card(g.x0, g.y0, g.w, g.h);
+    let clip = (g.x0 + 1, g.y0 + 1, g.w - 2, g.h - 2);
+
+    let put = |f: &mut Frame, x: i32, y: i32, c: [u8; 3]| {
+        if x >= clip.0 && y >= clip.1 && x < clip.0 + clip.2 && y < clip.1 + clip.3 {
+            f.put(x, y, c);
+        }
+    };
+
+    for i in 0..scene.ids.len() {
+        let (x, y, _, _) = card_rect(scene, i);
+        let (mx, my) = g.to_map(x, y);
+        for dy in 0..2 {
+            for dx in 0..2 {
+                put(f, mx + dx, my + dy, MUT);
+            }
+        }
+    }
+
+    let (vx0, vy0, vx1, vy1) = cam.visible_world(f.w, f.h);
+    let (ax, ay) = g.to_map(vx0, vy0);
+    let (bx, by) = g.to_map(vx1, vy1);
+    let vw = (bx - ax).max(2);
+    let vh = (by - ay).max(2);
+    for xx in ax..ax + vw {
+        put(f, xx, ay, ACC);
+        put(f, xx, ay + vh, ACC);
+    }
+    for yy in ay..ay + vh {
+        put(f, ax, yy, ACC);
+        put(f, ax + vw, yy, ACC);
+    }
+}
+
+/// Геометрия миникарты, вынесенная из рисования — её проверяют тесты.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MinimapGeometry {
+    pub x0: i32,
+    pub y0: i32,
+    pub w: i32,
+    pub h: i32,
+    /// Мировые координаты левого верхнего угла содержимого.
+    pub world_x: i64,
+    pub world_y: i64,
+    /// Пикселей карты на единицу мира (квантованная).
+    pub scale: f64,
+}
+
+impl MinimapGeometry {
+    pub fn to_map(&self, x: i64, y: i64) -> (i32, i32) {
+        (
+            self.x0 + ((x - self.world_x) as f64 * self.scale).round() as i32,
+            self.y0 + ((y - self.world_y) as f64 * self.scale).round() as i32,
+        )
+    }
+}
+
+/// Шаг квантования масштаба: 1.25× стабильно и не так грубо, как степени двойки.
+const MINIMAP_STEP: f64 = 1.25;
+
+pub fn minimap_geometry(
+    scene: &SceneGraph,
+    cam: &Camera,
+    frame_w: u32,
+    frame_h: u32,
+) -> Option<MinimapGeometry> {
     const MW: i32 = 140;
     const MH: i32 = 90;
-    let x0 = (f.w as i32 - MW - 8).max(0);
-    // 30px снизу — место под статус-бар, иначе карта уезжает под него
-    let y0 = (f.h as i32 - MH - 34).max(0);
-    f.card(x0, y0, MW, MH);
+    const PAD: i32 = 6;
+    let x0 = (frame_w as i32 - MW - 8).max(0);
+    // 30 px снизу — место под статус-бар, иначе карта уезжает под него
+    let y0 = (frame_h as i32 - MH - 34).max(0);
+    if scene.ids.is_empty() {
+        return None;
+    }
+
     let mut minx = i64::MAX;
     let mut miny = i64::MAX;
     let mut maxx = i64::MIN;
@@ -434,37 +547,40 @@ pub fn draw_minimap(f: &mut Frame, scene: &SceneGraph, cam: &Camera) {
         maxx = maxx.max(x + w);
         maxy = maxy.max(y + h);
     }
-    if minx == i64::MAX {
-        return;
-    }
-    let pad = 6;
-    let spanx = (maxx - minx).max(1) as f64;
-    let spany = (maxy - miny).max(1) as f64;
-    let sc = ((MW - pad * 2) as f64 / spanx).min((MH - pad * 2) as f64 / spany);
-    let to_map = |x: i64, y: i64| -> (i32, i32) {
-        (
-            x0 + pad + ((x - minx) as f64 * sc) as i32,
-            y0 + pad + ((y - miny) as f64 * sc) as i32,
-        )
-    };
-    for i in 0..scene.ids.len() {
-        let (x, y, _, _) = card_rect(scene, i);
-        let (mx, my) = to_map(x, y);
-        f.rect(mx, my, 2, 2, MUT);
-    }
-    let (vx0, vy0, vx1, vy1) = cam.visible_world(f.w, f.h);
-    let (ax, ay) = to_map(vx0, vy0);
-    let (bx, by) = to_map(vx1, vy1);
-    let vw = (bx - ax).max(2);
-    let vh = (by - ay).max(2);
-    for xx in ax..ax + vw {
-        f.put(xx, ay, ACC);
-        f.put(xx, ay + vh, ACC);
-    }
-    for yy in ay..ay + vh {
-        f.put(ax, yy, ACC);
-        f.put(ax + vw, yy, ACC);
-    }
+    // Вьюпорт — часть мира, которую видно прямо сейчас: он обязан влезть в карту.
+    let (vx0, vy0, vx1, vy1) = cam.visible_world(frame_w, frame_h);
+    minx = minx.min(vx0);
+    miny = miny.min(vy0);
+    maxx = maxx.max(vx1);
+    maxy = maxy.max(vy1);
+
+    let inner_w = (MW - PAD * 2).max(1) as f64;
+    let inner_h = (MH - PAD * 2).max(1) as f64;
+    let span_x = ((maxx - minx) as f64).max(1.0);
+    let span_y = ((maxy - miny) as f64).max(1.0);
+    let raw = (inner_w / span_x).min(inner_h / span_y);
+
+    // Квантование ВНИЗ по степеням 1.25: масштаб не дрожит от мелких сдвигов
+    // и содержимое гарантированно остаётся внутри карточки.
+    let steps = (raw.max(1e-9).ln() / MINIMAP_STEP.ln()).floor();
+    let scale = MINIMAP_STEP.powf(steps);
+
+    // Центрируем содержимое в карточке вместо прижатия к левому верхнему углу.
+    let used_w = span_x * scale;
+    let used_h = span_y * scale;
+    let off_x = (MW as f64 - used_w) / 2.0;
+    let off_y = (MH as f64 - used_h) / 2.0;
+
+    Some(MinimapGeometry {
+        x0,
+        y0,
+        w: MW,
+        h: MH,
+        // сдвиг центра учитываем через мировую точку начала: рисуем от x0+off_x
+        world_x: minx - (off_x / scale).round() as i64,
+        world_y: miny - (off_y / scale).round() as i64,
+        scale,
+    })
 }
 
 /// Быстрая проверка: PNG-буфер начинается с сигнатуры PNG.
@@ -474,6 +590,12 @@ pub fn assert_png(path: &std::path::Path) {
 }
 
 fn glyph(ch: char) -> [u8; 7] {
+    // Строчные — отдельный набор: терминал обязан показывать `user@nosi:~$`
+    // как есть, а не капсом.
+    match ch {
+        'a'..='z' => return glyph_lower(ch),
+        _ => {}
+    }
     match ch.to_ascii_uppercase() {
         ' ' => [0, 0, 0, 0, 0, 0, 0],
         'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
@@ -521,7 +643,62 @@ fn glyph(ch: char) -> [u8; 7] {
         '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
         '!' => [0x04, 0x04, 0x04, 0x04, 0x04, 0, 0x04],
         '#' => [0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A],
+        // Пунктуация ASCII: без этих ветвей символы рисовались рамкой.
+        // Тильда важнее всех — она в приглашении `user@nosi:~$`.
+        '~' => [0x00, 0x00, 0x0D, 0x16, 0x00, 0x00, 0x00],
+        '@' => [0x0E, 0x11, 0x17, 0x15, 0x17, 0x10, 0x0E],
+        '$' => [0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04],
+        '=' => [0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00],
+        '+' => [0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00],
+        '*' => [0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00],
+        '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+        ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
+        '[' => [0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E],
+        ']' => [0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E],
+        ';' => [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x04, 0x08],
+        '\'' => [0x04, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00],
+        '"' => [0x0A, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00],
+        '?' => [0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04],
+        '<' => [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02],
+        '>' => [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
+        '&' => [0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D],
+        '|' => [0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        '\\' => [0x10, 0x10, 0x08, 0x04, 0x02, 0x01, 0x01],
+        '^' => [0x04, 0x0A, 0x11, 0x00, 0x00, 0x00, 0x00],
         _ => [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F], // рамка для неизвестных
+    }
+}
+
+/// Строчные 5×7: без них терминальные строки читались капсом.
+fn glyph_lower(ch: char) -> [u8; 7] {
+    match ch {
+        'a' => [0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F],
+        'b' => [0x10, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x1E],
+        'c' => [0x00, 0x00, 0x0E, 0x11, 0x10, 0x11, 0x0E],
+        'd' => [0x01, 0x01, 0x0F, 0x11, 0x11, 0x11, 0x0F],
+        'e' => [0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E],
+        'f' => [0x06, 0x08, 0x1C, 0x08, 0x08, 0x08, 0x08],
+        'g' => [0x00, 0x0F, 0x11, 0x11, 0x0F, 0x01, 0x0E],
+        'h' => [0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11],
+        'i' => [0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E],
+        'j' => [0x02, 0x00, 0x06, 0x02, 0x02, 0x12, 0x0C],
+        'k' => [0x10, 0x10, 0x12, 0x14, 0x18, 0x14, 0x12],
+        'l' => [0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'm' => [0x00, 0x00, 0x1A, 0x15, 0x15, 0x11, 0x11],
+        'n' => [0x00, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11],
+        'o' => [0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E],
+        'p' => [0x00, 0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10],
+        'q' => [0x00, 0x0F, 0x11, 0x11, 0x0F, 0x01, 0x01],
+        'r' => [0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10],
+        's' => [0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E],
+        't' => [0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06],
+        'u' => [0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D],
+        'v' => [0x00, 0x00, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'w' => [0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A],
+        'x' => [0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11],
+        'y' => [0x00, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        'z' => [0x00, 0x00, 0x1F, 0x02, 0x04, 0x08, 0x1F],
+        _ => [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F],
     }
 }
 
@@ -578,6 +755,79 @@ mod tests {
     }
 
     #[test]
+    fn pointer_has_its_hot_spot_at_the_tip() {
+        let mut f = Frame::new(24, 24);
+        f.pointer(5, 5);
+        // кончик — ровно в (5,5), и он тёмный контур, а не заливка
+        let i = ((5 * 24 + 5) * 4) as usize;
+        assert_eq!(&f.rgba[i..i + 3], &[0x0b, 0x0c, 0x0e], "горячая точка не на месте");
+
+        // тело стрелки залито светлым: точка (dx=3, dy=4) — заливка
+        let body = (((5 + 4) * 24 + (5 + 3)) * 4) as usize;
+        assert_eq!(&f.rgba[body..body + 3], &[0xf2, 0xf4, 0xf6], "заливка не на месте");
+
+        // справа от кончика в первой строке ничего нет — остаётся фон кадра
+        let right = ((5 * 24 + 8) * 4) as usize;
+        assert_eq!(&f.rgba[right..right + 3], &BG, "лишний пиксель справа");
+    }
+
+    #[test]
+    fn minimap_keeps_the_viewport_inside_the_card() {
+        let mut scene = SceneGraph::new();
+        scene.add(1, 0, 0, "A 1");
+        // отдалённый вид: вьюпорт в разы больше узлов — раньше рамка уезжала наружу
+        for zoom in [0.1f64, 1.0, 8.0] {
+            let cam = Camera::new(0.0, 0.0, zoom);
+            let g = minimap_geometry(&scene, &cam, 1280, 720).expect("геометрия");
+            let (vx0, vy0, vx1, vy1) = cam.visible_world(1280, 720);
+            let (ax, ay) = g.to_map(vx0, vy0);
+            let (bx, by) = g.to_map(vx1, vy1);
+            assert!(ax >= g.x0 && ay >= g.y0, "угол вьюпорта слева сверху вне карты");
+            assert!(
+                bx <= g.x0 + g.w && by <= g.y0 + g.h,
+                "угол вьюпорта справа снизу вне карты: ({bx},{by}) при карте {}×{}",
+                g.x0 + g.w,
+                g.y0 + g.h
+            );
+        }
+    }
+
+    #[test]
+    fn minimap_scale_does_not_jitter_on_small_moves() {
+        let mut a = SceneGraph::new();
+        a.add(1, 100, 100, "A 1");
+        let mut b = SceneGraph::new();
+        b.add(1, 101, 100, "A 1"); // сдвиг на единицу мира
+        let cam = Camera::default();
+        let ga = minimap_geometry(&a, &cam, 1280, 720).expect("геометрия");
+        let gb = minimap_geometry(&b, &cam, 1280, 720).expect("геометрия");
+        assert_eq!(ga.scale, gb.scale, "масштаб дрогнул от сдвига на 1 единицу");
+    }
+
+    #[test]
+    fn minimap_draws_only_inside_its_card() {
+        let scene = mnemonic();
+        let cam = Camera::default();
+        let mut f = Frame::new(640, 400);
+        let before = f.rgba.clone();
+        draw_minimap(&mut f, &scene, &cam);
+        let g = minimap_geometry(&scene, &cam, 640, 400).expect("геометрия");
+        for y in 0..f.h as i32 {
+            for x in 0..f.w as i32 {
+                let inside = x >= g.x0 && y >= g.y0 && x < g.x0 + g.w && y < g.y0 + g.h;
+                let i = ((y as u32 * f.w + x as u32) * 4) as usize;
+                if !inside {
+                    assert_eq!(
+                        &f.rgba[i..i + 4],
+                        &before[i..i + 4],
+                        "пиксель ({x},{y}) изменён вне карточки"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn minimap_draws_frame() {
         let mut scene = SceneGraph::new();
         scene.add(1, 0, 0, "A");
@@ -587,6 +837,66 @@ mod tests {
         draw_minimap(&mut f, &scene, &cam);
         let i = (((200 - 90 - 8) as u32 * 300 + (300 - 140 - 8) as u32) * 4) as usize;
         assert_eq!(&f.rgba[i..i + 3], &LINE);
+    }
+
+    #[test]
+    fn every_ascii_symbol_the_shell_uses_has_a_real_glyph() {
+        // Символы из приглашения `user@nosi:~$`, биндингов и логов.
+        let used = "@~$=+*()[];'\" ?<> &|\\^#,._-/:!%";
+        let frame = [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F];
+        for ch in used.chars() {
+            if ch == ' ' {
+                continue;
+            }
+            assert_ne!(
+                glyph(ch),
+                frame,
+                "`{ch}` рисуется рамкой неизвестного символа"
+            );
+        }
+    }
+
+    #[test]
+    fn lowercase_is_a_separate_set_from_uppercase() {
+        // Терминал обязан различать регистр: `user@nosi` ≠ `USER@NOSI`.
+        for ch in 'a'..='z' {
+            assert_ne!(
+                glyph(ch),
+                glyph(ch.to_ascii_uppercase()),
+                "`{ch}` рисуется как заглавная"
+            );
+        }
+        // строчные занимают нижнюю часть строки: верхняя строка пуста
+        for ch in ['a', 'c', 'e', 'o', 'n', 's', 'u', 'x', 'z'] {
+            assert_eq!(glyph(ch)[0], 0, "у `{ch}` верхняя строка не пуста");
+        }
+    }
+
+    #[test]
+    fn prompt_renders_in_mixed_case() {
+        let mut f = Frame::new(120, 12);
+        f.text(0, 0, "user@nosi:~$", [0xff, 0xff, 0xff]);
+        let lit = f.rgba.chunks_exact(4).filter(|p| p[0] > 0).count();
+        assert!(lit > 30, "приглашение не нарисовалось: {lit} пикселей");
+
+        // `u` и `U` дают разные картинки — регистр сохранён
+        let mut lower = Frame::new(8, 8);
+        lower.text(0, 0, "u", [0xff, 0xff, 0xff]);
+        let mut upper = Frame::new(8, 8);
+        upper.text(0, 0, "U", [0xff, 0xff, 0xff]);
+        assert_ne!(lower.rgba, upper.rgba, "регистр потерян при отрисовке");
+    }
+
+    #[test]
+    fn tilde_is_a_wave_not_a_frame() {
+        // Приоритет 0.1 ТЗ: `~` в приглашении обязан быть тильдой.
+        let tilde = glyph('~');
+        assert_eq!(tilde.len(), 7);
+        assert_ne!(tilde, [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F]);
+        // волна занимает две средние строки и не касается нижней
+        assert_eq!(tilde[0], 0);
+        assert_eq!(tilde[6], 0);
+        assert!(tilde[2] != 0 && tilde[3] != 0, "тильда не нарисована: {:?}", tilde);
     }
 
     #[test]

@@ -76,7 +76,7 @@ One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · 
 |---|---|
 | Wayland | `wl_compositor`, `wl_shm`, `xdg_shell`, `wl_output`, `wl_seat`, `wl_data_device_manager` |
 | X11 | Xwayland on top of our socket: `xdpyinfo` and an `xeyes` window in CI |
-| Windows | GDI `PrintWindow` → Portal node (`--capture-demo "Google Chrome"`) |
+| Windows | GDI `PrintWindow` → Portal node (`--capture-demo "Chromium"`) |
 | Limitation | input is not forwarded into a captured window (needs OS hooks) |
 
 ### Network and shell
@@ -96,10 +96,10 @@ Prebuilt binaries live in [releases](https://github.com/kostyk348/nosi-news/rele
 
 | Platform | File |
 |---|---|
-| Windows | `nosi-news-v0.3.0-win64.zip` (`nosi-news.exe`) |
-| Linux | `nosi-news-v0.3.0-linux-x86_64.tar.gz` |
+| Windows | `nosi-news-v0.6.1-win64.zip` (`nosi-news.exe`) |
+| Linux | `nosi-news-v0.6.1-linux-x86_64.tar.gz` |
 
-Check after download: `nosi-news --version` → `nosi-news 0.3.0 (N-OSI NeWS)`.
+Check after download: `nosi-news --version` → `nosi-news 0.6.1 (N-OSI NeWS)`.
 
 ## Quick start
 
@@ -112,7 +112,7 @@ cargo run -p nosi-news -- --duo                          # two screens, a camera
 cargo run -p nosi-news -- --view-demo                    # remote screen over UDP
 cargo run -p nosi-news -- --session                      # Wayland + Xwayland (Linux)
 cargo run -p nosi-news --features window -- --window     # live desktop on any OS
-cargo run -p nosi-news -- --capture-demo "Google Chrome"  # bridge to a Windows window
+cargo run -p nosi-news -- --capture-demo "Chromium"  # bridge to a Windows window
 cargo run -p nosi-news -- --seat                         # DRM/KMS session (docs/LINUX-SEAT.md)
 ```
 

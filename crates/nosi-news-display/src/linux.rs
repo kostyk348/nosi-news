@@ -103,6 +103,12 @@ impl DrmSeat {
         card.set_crtc(crtc_handle, Some(fb0), (0, 0), &[con.handle()], Some(mode))
             .map_err(|e| err("set_crtc", e))?;
 
+        // Аппаратный курсор KMS живёт отдельно от нашего кадра: если его не
+        // погасить, на экране остаётся «системный» курсор, который стоит на
+        // месте, пока наш крестик едет. Гасим сразу после режима — до первого
+        // кадра — и повторяем при каждом present (VT может вернуть его).
+        let _ = card.set_cursor(crtc_handle, None::<&DumbBuffer>);
+
         Ok(DrmSeat {
             card,
             crtc: crtc_handle,
@@ -116,6 +122,12 @@ impl DrmSeat {
             tty: None,
             saved_kd: None,
         })
+    }
+
+    /// Погасить аппаратный курсор KMS. Безопасно вызывать сколько угодно раз:
+    /// `set_cursor(None)` просто очищает плоскость курсора.
+    pub fn hide_hardware_cursor(&mut self) {
+        let _ = self.card.set_cursor(self.crtc, None::<&DumbBuffer>);
     }
 
     /// Захватить VT в графический режим (KD_GRAPHICS): консольный текст больше
@@ -177,6 +189,8 @@ impl DrmSeat {
             let dst = map.as_mut();
             dst[..need].copy_from_slice(frame);
         }
+        // VT-переключение возвращает курсор консоли — гасим его на каждом кадре.
+        self.hide_hardware_cursor();
         self.card
             .page_flip(self.crtc, self.fbs[back], PageFlipFlags::EVENT, None)
             .map_err(|e| err("page_flip", e))?;
