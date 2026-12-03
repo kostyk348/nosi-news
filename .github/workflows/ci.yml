@@ -133,3 +133,15 @@ jobs:
         run: |
           export LIBGL_ALWAYS_SOFTWARE=1
           xvfb-run -a cargo test -p nosi-news-gpu --features egl -- --nocapture
+
+  atspi-e2e:
+    # Мост доступности: объект org.a11y.atspi.Accessible на живой сессионной шине.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: deps
+        run: sudo apt-get update && sudo apt-get install -y dbus dbus-x11
+      - name: accessible tree on session bus
+        run: dbus-run-session -- cargo test -p nosi-news-a11y --test dbus_e2e -- --nocapture

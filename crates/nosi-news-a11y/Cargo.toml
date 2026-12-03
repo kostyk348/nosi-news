@@ -1,0 +1,10 @@
+[package]
+name = "nosi-news-a11y"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Мост доступности NeWS: интерфейс org.a11y.atspi.Accessible на сессионной шине"
+
+[dependencies]
+nosi-news-core = { path = "../nosi-news-core" }
+zbus = { version = "5", features = ["blocking-api"] }
