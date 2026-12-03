@@ -933,6 +933,9 @@ impl Dispatch<WlDataDevice, ()> for State {
 }
 
 struct DataOfferData {
+    /// Список MIME оффера. Кладём его в оффер для клиента; своя копия пока
+    /// только для журнала, поэтому поле помечено как намеренно нечитаемое.
+    #[allow(dead_code)]
     mimes: Vec<String>,
     dnd: bool,
 }

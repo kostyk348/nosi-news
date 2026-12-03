@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use nosi_news_core::a11y::{A11yNode, Role};
+use nosi_news_core::a11y::A11yNode;
 use zbus::zvariant::OwnedObjectPath;
 
 /// Имя, под которым сервис просит шину.

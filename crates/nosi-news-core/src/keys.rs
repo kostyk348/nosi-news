@@ -295,8 +295,6 @@ pub struct Keyboard {
     pub mods: Mods,
     pub layout: Layout,
     pub bindings: Bindings,
-    /// Залипшие клавиши (нажата и не отпущена) — против автоповтора команд.
-    held: [bool; 8],
 }
 
 impl Keyboard {
@@ -305,7 +303,6 @@ impl Keyboard {
             mods: Mods::default(),
             layout: Layout::En,
             bindings: Bindings::default_set(),
-            held: [false; 8],
         }
     }
 

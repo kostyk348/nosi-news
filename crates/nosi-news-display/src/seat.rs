@@ -119,7 +119,7 @@ impl SeatBackend for MinifbSeat {
     }
 
     fn poll(&mut self) -> Vec<RawInput> {
-        use crate::map::{Btn, RawInput::*, Rel};
+        use crate::map::Btn;
         use minifb::{Key, KeyRepeat, MouseButton, MouseMode};
 
         let mut out = Vec::new();

@@ -121,7 +121,7 @@ fn input_demo() {
     use std::net::{TcpListener, TcpStream};
     use std::thread;
 
-    let mut scene = demo_scene();
+    let scene = demo_scene();
     let mut cam = Camera::default();
     let mut wm = Wm::new();
     wm.z = scene.ids.clone();
@@ -138,7 +138,8 @@ fn input_demo() {
     let mut msgs: Vec<ServerMsg> = Vec::new();
     for a in &actions {
         match a {
-            Action::SendScroll { node, world_x, world_y, notches } => msgs.push(ServerMsg::Scroll {
+            // адресат (node) уже зашит в сцену; сообщение несёт точку мира
+            Action::SendScroll { world_x, world_y, notches, .. } => msgs.push(ServerMsg::Scroll {
                 world_x: *world_x,
                 world_y: *world_y,
                 notches: *notches,
@@ -845,7 +846,7 @@ fn run_session() {
     let started = Instant::now();
     let mut last_dump = Instant::now();
 
-    let mut cam = Camera::new(0.0, 0.0, 1.0);
+    let cam = Camera::new(0.0, 0.0, 1.0);
     let mut frames = 0usize;
     let mut last_colors = 0usize;
     while started.elapsed() < Duration::from_secs(20) {
@@ -1664,7 +1665,7 @@ fn gpu_probe() {
 /// `--hdr-demo`: PQ → тонмаппинг в SDR, политика VRR и раскладка KMS-запроса.
 fn hdr_demo() {
     use nosi_news_display::hdr::{pq_eotf, tonemap_srgb, HdrMeta};
-    use nosi_news_display::kms::{hdr_blob, request_hdr};
+    use nosi_news_display::kms::hdr_blob;
     use nosi_news_display::vrr::{pick_refresh, VrrCap};
 
     let meta = HdrMeta::pq_1000();

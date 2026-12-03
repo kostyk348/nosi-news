@@ -107,6 +107,10 @@ impl DrmSeat {
         // погасить, на экране остаётся «системный» курсор, который стоит на
         // месте, пока наш крестик едет. Гасим сразу после режима — до первого
         // кадра — и повторяем при каждом present (VT может вернуть его).
+        // `set_cursor` помечен deprecated в пользу плоскости курсора, но нам нужно
+        // именно выключить устаревший курсор: плоскость потребовала бы своей
+        // аллокации и хореографии ради «ничего не показывать».
+        #[allow(deprecated)]
         let _ = card.set_cursor(crtc_handle, None::<&DumbBuffer>);
 
         Ok(DrmSeat {
@@ -127,6 +131,7 @@ impl DrmSeat {
     /// Погасить аппаратный курсор KMS. Безопасно вызывать сколько угодно раз:
     /// `set_cursor(None)` просто очищает плоскость курсора.
     pub fn hide_hardware_cursor(&mut self) {
+        #[allow(deprecated)]
         let _ = self.card.set_cursor(self.crtc, None::<&DumbBuffer>);
     }
 

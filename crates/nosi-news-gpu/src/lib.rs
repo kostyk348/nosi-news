@@ -68,7 +68,7 @@ mod imp {
         renderer: String,
     }
 
-    unsafe fn proc<T>(egl: &Egl, display: egl::Display, name: &str) -> Result<T, GpuErr> {
+    unsafe fn proc<T>(egl: &Egl, _display: egl::Display, name: &str) -> Result<T, GpuErr> {
         let p = egl
             .get_proc_address(name)
             .ok_or_else(|| GpuErr::NoProc(name.to_string()))?;
