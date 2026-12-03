@@ -15,6 +15,49 @@ use nosi_l5_surface::SceneGraph;
 pub const TAG_SNAPSHOT: u8 = 1;
 pub const TAG_HELLO: u8 = 2;
 pub const TAG_DELTAS: u8 = 3;
+/// Ввод с удалённого экрана: зритель → хост (мышь, кнопки).
+pub const TAG_INPUT: u8 = 4;
+
+/// Событие ввода: что именно случилось и где.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    /// Курсор переехал (координаты мира).
+    Move { x: i32, y: i32 },
+    /// Кнопка нажата в точке.
+    Press { x: i32, y: i32 },
+    /// Кнопка отпущена.
+    Release { x: i32, y: i32 },
+}
+
+impl Input {
+    pub fn encode(&self) -> Vec<u8> {
+        let (k, x, y) = match *self {
+            Input::Move { x, y } => (0u8, x, y),
+            Input::Press { x, y } => (1, x, y),
+            Input::Release { x, y } => (2, x, y),
+        };
+        let mut o = Vec::with_capacity(10);
+        o.push(TAG_INPUT);
+        o.push(k);
+        o.extend_from_slice(&x.to_be_bytes());
+        o.extend_from_slice(&y.to_be_bytes());
+        o
+    }
+
+    pub fn decode(msg: &[u8]) -> Option<Input> {
+        if msg.len() != 10 || msg[0] != TAG_INPUT {
+            return None;
+        }
+        let x = i32::from_be_bytes(msg[2..6].try_into().ok()?);
+        let y = i32::from_be_bytes(msg[6..10].try_into().ok()?);
+        match msg[1] {
+            0 => Some(Input::Move { x, y }),
+            1 => Some(Input::Press { x, y }),
+            2 => Some(Input::Release { x, y }),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeedErr {
@@ -165,6 +208,23 @@ mod tests {
         let n = apply(&mut dst, &msg).expect("deltas");
         assert_eq!(n, 2);
         assert_eq!(src.state_hash(), dst.state_hash(), "дельты доехали");
+    }
+
+    #[test]
+    fn input_roundtrip_and_rejects() {
+        for ev in [
+            Input::Move { x: -5, y: 7 },
+            Input::Press { x: 0, y: 0 },
+            Input::Release { x: 1600, y: 900 },
+        ] {
+            let bytes = ev.encode();
+            assert_eq!(bytes.len(), 10);
+            assert_eq!(Input::decode(&bytes), Some(ev));
+        }
+        assert_eq!(Input::decode(&[]), None);
+        assert_eq!(Input::decode(&[TAG_INPUT, 1, 0, 0]), None, "короткое сообщение");
+        assert_eq!(Input::decode(&[TAG_INPUT, 9, 0, 0, 0, 0, 0, 0, 0, 0]), None, "чужой kind");
+        assert_eq!(Input::decode(&[TAG_DELTAS, 0, 0, 0, 0, 0, 0, 0, 0, 0]), None, "чужой тег");
     }
 
     #[test]

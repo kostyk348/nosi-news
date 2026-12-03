@@ -42,6 +42,8 @@ fn main() {
     let mut wm_demo = false;
     let mut config_path: Option<std::path::PathBuf> = None;
     let mut seconds: u64 = 10;
+    let mut click: Option<(i32, i32)> = None;
+    let mut view_target: Option<String> = None;
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -90,9 +92,12 @@ fn main() {
                 return;
             }
             "--view" => {
-                let host = it.next().expect("--view 192.168.1.5:7100");
-                view_remote(&host, seconds);
-                return;
+                view_target = Some(it.next().expect("--view 192.168.1.5:7100"));
+            }
+            "--click" => {
+                let v = it.next().expect("--click X,Y");
+                let (x, y) = v.split_once(',').expect("--click X,Y");
+                click = Some((x.trim().parse().expect("X"), y.trim().parse().expect("Y")));
             }
             "--seconds" => {
                 seconds = it.next().and_then(|v| v.parse().ok()).unwrap_or(10);
@@ -154,6 +159,11 @@ fn main() {
                 std::process::exit(2);
             }
         }
+    }
+
+    if let Some(host) = view_target {
+        view_remote(&host, seconds, click);
+        return;
     }
 
     let mut scene = demo_scene();
@@ -592,6 +602,7 @@ fn run_session() {
 
     let started = Instant::now();
     let mut last_dump = Instant::now();
+
     let mut cam = Camera::new(0.0, 0.0, 1.0);
     let mut frames = 0usize;
     let mut last_colors = 0usize;
@@ -1096,7 +1107,7 @@ fn serve_scene(addr: &str) {
 
 /// Зритель: подключается к хосту сцены и рисует его мир у себя.
 /// Без пакетов 5 с — считает сессию завершённой и сохраняет кадр.
-fn view_remote(host: &str, seconds: u64) {
+fn view_remote(host: &str, seconds: u64, click: Option<(i32, i32)>) {
     use nosi_news_proto::feed;
     use std::net::UdpSocket;
 
@@ -1106,6 +1117,13 @@ fn view_remote(host: &str, seconds: u64) {
         .ok();
     sock.send_to(&[feed::TAG_HELLO], host_addr).expect("hello");
     println!("подключаюсь к {host_addr}");
+    // ввод с удалённого экрана: нажатие и отпускание в точке мира
+    if let Some((x, y)) = click {
+        for ev in [feed::Input::Press { x, y }, feed::Input::Release { x, y }] {
+            let _ = sock.send_to(&ev.encode(), host_addr);
+        }
+        println!("ввод отправлен: клик ({x}, {y})");
+    }
 
     let mut local = SceneGraph::new();
     let mut buf = [0u8; 8192];
@@ -1149,6 +1167,14 @@ fn view_remote(host: &str, seconds: u64) {
     );
     let out = std::path::PathBuf::from("docs/view-live.png");
     f.save_png(&out).expect("view png");
+    let pos = local
+        .ids
+        .iter()
+        .position(|&id| id == 2)
+        .map(|i| (local.x[i], local.y[i]));
+    if let Some((x, y)) = pos {
+        println!("узел 2: ({x}, {y})");
+    }
     println!("состояние: {} объектов, дельт {deltas} → {}", local.ids.len(), out.display());
 }
 
@@ -1165,14 +1191,30 @@ fn push_scene(addr: &str) {
 
     let mut scene = demo_scene();
     let mut step: i64 = 0;
+    // после первого ввода хост перестаёт «играть сцену»: управление у зрителя
+    let mut manual = false;
     let mut last_snap = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let mut buf = [0u8; 2048];
     loop {
-        // HELLO от зрителя приходит через мост: отвечаем снимком
+        // HELLO от зрителя приходит через мост: отвечаем снимком; ввод — двигаем окно
         while let Ok((n, from)) = sock.recv_from(&mut buf) {
             if n == 1 && buf[0] == feed::TAG_HELLO {
                 let _ = sock.send_to(&feed::snapshot(&scene), from);
                 println!("зритель {from}: отправлен снимок");
+                continue;
+            }
+            if let Some(ev) = feed::Input::decode(&buf[..n]) {
+                let (x, y) = match ev {
+                    feed::Input::Move { x, y }
+                    | feed::Input::Press { x, y }
+                    | feed::Input::Release { x, y } => (x, y),
+                };
+                // примитив удалённого ввода: клик по узлу 2 переносит его в точку мира
+                if let Some(d) = scene.set_pos(2, x as i64, y as i64) {
+                    let _ = sock.send_to(&feed::deltas(&[d]), bridge);
+                    println!("ввод: узел 2 → ({x}, {y})");
+                    manual = true;
+                }
             }
         }
         // периодический снимок — для тех, кто подключился позже
@@ -1180,11 +1222,13 @@ fn push_scene(addr: &str) {
             let _ = sock.send_to(&feed::snapshot(&scene), bridge);
             last_snap = std::time::Instant::now();
         }
-        step += 1;
-        let x = 20 + (step % 40) * 12;
-        let y = 94 + ((step / 2) % 20) * 6;
-        if let Some(d) = scene.set_pos(2, x, y) {
-            let _ = sock.send_to(&feed::deltas(&[d]), bridge);
+        if !manual {
+            step += 1;
+            let x = 20 + (step % 40) * 12;
+            let y = 94 + ((step / 2) % 20) * 6;
+            if let Some(d) = scene.set_pos(2, x, y) {
+                let _ = sock.send_to(&feed::deltas(&[d]), bridge);
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
