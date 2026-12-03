@@ -65,6 +65,8 @@ pub enum PortalErr {
     BadSize,
     BadBuffer,
     TooBig,
+    /// PNG не разобрался или цветовая модель без прямого перевода в RGBA.
+    BadData,
     NoSuchNode,
     UnknownPortal,
 }
@@ -91,6 +93,38 @@ impl Portals {
         }
         self.map.insert(node, surf);
         Ok(())
+    }
+
+    /// Принять изображение из буфера обмена (`image/png`) как пиксель-поверхность.
+    ///
+    /// Полезная нагрузка ограничена теми же `MAX_SIDE`/`MAX_BYTES`, что и у окна:
+    /// вставка скриншота не может занять больше памяти, чем разрешено сцене.
+    pub fn attach_png(&mut self, scene: &SceneGraph, node: u32, png: &[u8]) -> Result<(), PortalErr> {
+        let decoder = png::Decoder::new(std::io::Cursor::new(png));
+        let mut reader = decoder
+            .read_info()
+            .map_err(|_| PortalErr::BadData)?;
+        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).map_err(|_| PortalErr::BadData)?;
+        let (w, h) = (info.width, info.height);
+        let rgba = match info.color_type {
+            png::ColorType::Rgba => buf[..info.buffer_size()].to_vec(),
+            png::ColorType::Rgb => buf[..info.buffer_size()]
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 0xff])
+                .collect(),
+            png::ColorType::Grayscale => buf[..info.buffer_size()]
+                .iter()
+                .flat_map(|&g| [g, g, g, 0xff])
+                .collect(),
+            png::ColorType::GrayscaleAlpha => buf[..info.buffer_size()]
+                .chunks_exact(2)
+                .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                .collect(),
+            png::ColorType::Indexed => return Err(PortalErr::BadData),
+        };
+        let surf = PixelSurface::new(w, h, rgba)?;
+        self.attach(scene, node, surf)
     }
 
     pub fn get(&self, node: u32) -> Option<&PixelSurface> {
@@ -198,6 +232,39 @@ mod tests {
     fn px(f: &Frame, x: i32, y: i32) -> [u8; 4] {
         let i = ((y as u32 * f.w + x as u32) * 4) as usize;
         [f.rgba[i], f.rgba[i + 1], f.rgba[i + 2], f.rgba[i + 3]]
+    }
+
+    #[test]
+    fn png_from_clipboard_becomes_a_portal_surface() {
+        // 2×2: красный, зелёный / синий, белый — через настоящий PNG-энкодер
+        let mut frame = crate::Frame::new(2, 2);
+        frame.rect(0, 0, 1, 1, [255, 0, 0]);
+        frame.rect(1, 0, 1, 1, [0, 255, 0]);
+        frame.rect(0, 1, 1, 1, [0, 0, 255]);
+        frame.rect(1, 1, 1, 1, [255, 255, 255]);
+        let path = std::env::temp_dir().join("nosi-clip.png");
+        frame.save_png(&path).expect("png");
+        let bytes = std::fs::read(&path).expect("read png");
+
+        let mut scene = SceneGraph::new();
+        scene.add(7, 0, 0, "IMAGE");
+        let mut portals = Portals::default();
+        portals.attach_png(&scene, 7, &bytes).expect("attach png");
+        let surf = portals.get(7).expect("surface");
+        assert_eq!((surf.w, surf.h), (2, 2));
+        assert_eq!(&surf.rgba[0..4], &[255, 0, 0, 255]);
+        assert_eq!(&surf.rgba[4..8], &[0, 255, 0, 255]);
+        let _ = std::fs::remove_file(path);
+
+        // мусор и несуществующий узел — ошибка, не паника
+        assert!(matches!(
+            portals.attach_png(&scene, 7, b"not a png"),
+            Err(PortalErr::BadData)
+        ));
+        assert!(matches!(
+            portals.attach_png(&scene, 999, &bytes),
+            Err(PortalErr::NoSuchNode)
+        ));
     }
 
     #[test]

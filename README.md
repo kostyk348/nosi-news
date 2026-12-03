@@ -13,7 +13,7 @@
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f81f7.svg)](#совместимость)
 [![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#совместимость)
 [![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#совместимость)
-[![tests](https://img.shields.io/badge/tests-65%20passing-3fa66a.svg)](#быстрый-старт)
+[![tests](https://img.shields.io/badge/tests-67%20passing-3fa66a.svg)](#быстрый-старт)
 [![release](https://img.shields.io/badge/release-v0.3.0-bb7125.svg)](https://github.com/kostyk348/nosi-news/releases/latest)
 
 [Сайт](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
