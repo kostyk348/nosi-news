@@ -41,6 +41,10 @@ verdict(x) = "AA-large" when x >= 3.0.
 verdict(x) = "FAIL" when true.
 mark(x) = "[ OK ] " when x >= 4.5.
 mark(x) = "[WARN] " when true.
+# для нетекстовых границ порог WCAG 1.4.11 — 3.0, а не 4.5
+mark_ui(x) = "[ OK ] " when x >= 3.0.
+mark_ui(x) = "[WARN] " when true.
+row_ui(label fg bg) = println(mark_ui(contrast(fg bg)) + format("{} {}:1 {}", label r2(contrast(fg bg)) verdict(contrast(fg bg)))).
 r2(x) = round(x * 100.0) / 100.0.
 row(label fg bg) = println(mark(contrast(fg bg)) + format("{} {}:1 {}", label r2(contrast(fg bg)) verdict(contrast(fg bg)))).
 
@@ -60,7 +64,7 @@ row("основной текст / фон   " fg bg).
 row("приглушённый / фон     " muted bg).
 row("акцент / фон           " accent bg).
 row("текст / панель         " text_col panel).
-row("границы / панель       " line panel).
+row_ui("границы (нетекст) / панель" line panel).
 row("заголовок / тёмная шапка" text_col panel_dark).
 
 # ---------- документация ----------
