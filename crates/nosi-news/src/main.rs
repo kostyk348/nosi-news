@@ -107,6 +107,14 @@ fn main() {
                 push_scene(&addr);
                 return;
             }
+            "--a11y-serve" => {
+                a11y_serve();
+                return;
+            }
+            "--gpu-probe" => {
+                gpu_probe();
+                return;
+            }
             "--a11y-dump" => {
                 a11y_dump();
                 return;
@@ -1375,4 +1383,61 @@ fn planes_demo() {
     let out = std::path::PathBuf::from("docs/planes.png");
     f.save_png(&out).expect("planes png");
     println!("плоскости: {n} → {}", out.display());
+}
+
+
+/// `--a11y-serve`: опубликовать дерево сцены на шине D-Bus (блокирует поток).
+fn a11y_serve() {
+    #[cfg(feature = "a11y")]
+    {
+        use nosi_news_core::a11y::tree;
+        let scene = demo_scene();
+        let cam = Camera::new(0.0, 0.0, 1.0);
+        let nodes = tree(&scene, &cam, 1280, 800, Some(2), &|_| false);
+        let items: Vec<nosi_news_a11y::Item> = nodes.iter().map(Into::into).collect();
+        println!(
+            "доступность: {} узлов → {} на сессионной шине ({})",
+            items.len(),
+            nosi_news_a11y::BUS_NAME,
+            nosi_news_a11y::ROOT_PATH
+        );
+        match nosi_news_a11y::serve(items) {
+            Ok(_conn) => loop {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            },
+            Err(e) => eprintln!("шина недоступна: {e} (нужен запуск в сессии с D-Bus)"),
+        }
+    }
+    #[cfg(not(feature = "a11y"))]
+    eprintln!("сборка без feature `a11y`: cargo run --features a11y -- --a11y-serve");
+}
+
+/// `--gpu-probe`: поднять EGL, загрузить плоскость текстурой и прочитать обратно.
+fn gpu_probe() {
+    #[cfg(feature = "egl")]
+    {
+        use nosi_news_render::plane::Plane;
+        match nosi_news_gpu::Gpu::new() {
+            Ok(gpu) => {
+                println!("EGL: {}", gpu.renderer());
+                let (w, h) = (16u32, 16u32);
+                let mut px = Vec::with_capacity((w * h * 4) as usize);
+                for i in 0..(w * h) {
+                    let v = (i % 256) as u8;
+                    px.extend_from_slice(&[v, v / 2, 255 - v, 255]);
+                }
+                let plane = Plane::new(w, h, px);
+                match gpu.roundtrip(&plane) {
+                    Ok(back) => {
+                        let same = back == plane.rgba;
+                        println!("плоскость {w}×{h}: round-trip {}", if same { "побитово" } else { "РАСХОЖДЕНИЕ" });
+                    }
+                    Err(e) => println!("плоскость: ошибка {e}"),
+                }
+            }
+            Err(e) => eprintln!("EGL недоступен: {e}"),
+        }
+    }
+    #[cfg(not(feature = "egl"))]
+    eprintln!("сборка без feature `egl`: cargo run --features egl -- --gpu-probe");
 }

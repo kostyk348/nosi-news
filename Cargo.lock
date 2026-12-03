@@ -824,9 +824,11 @@ version = "0.4.0"
 dependencies = [
  "minifb",
  "nosi-l5-surface",
+ "nosi-news-a11y",
  "nosi-news-capture",
  "nosi-news-core",
  "nosi-news-display",
+ "nosi-news-gpu",
  "nosi-news-proto",
  "nosi-news-render",
  "nosi-news-wayland",

@@ -12,11 +12,17 @@ nosi-news-render = { path = "../nosi-news-render" }
 nosi-news-proto = { path = "../nosi-news-proto" }
 nosi-news-display = { path = "../nosi-news-display" }
 nosi-news-capture = { path = "../nosi-news-capture" }
+nosi-news-a11y = { path = "../nosi-news-a11y", optional = true }
+nosi-news-gpu = { path = "../nosi-news-gpu", features = ["egl"], optional = true }
 nosi-shell = { path = "../nosi-shell" }
 nosi-news-wayland = { path = "../nosi-news-wayland", optional = true }
 minifb = { version = "0.25", optional = true }
 
 [features]
+# Доступность: публикация дерева на шине D-Bus (org.a11y.atspi.Accessible).
+a11y = ["dep:nosi-news-a11y"]
+# GPU: EGL-контекст и текстура плоскости (нужен libEGL в системе).
+egl = ["dep:nosi-news-gpu"]
 default = []
 window = ["dep:minifb", "nosi-news-display/window"]
 session = ["dep:nosi-news-wayland"]
