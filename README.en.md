@@ -58,6 +58,7 @@ One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · 
 | World | `i64`, infinite canvas, `pan` / zoom-under-cursor camera |
 | LOD | Full → Compact → Badge, scale only — frames stay stable |
 | Windows | focus, z-order, dragging, ticked plates, width follows the text |
+| Dragging | shadow outside the window, snap grid while dragging; on release the window snaps to the 8 px grid (`Wm::snap_grid`) |
 | Multi-monitor | outputs as world rectangles, a camera per screen, `Output::remote` |
 | Determinism | reproducible frames, byte-level render checks in tests |
 

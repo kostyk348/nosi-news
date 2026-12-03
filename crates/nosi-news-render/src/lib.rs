@@ -583,6 +583,67 @@ pub fn minimap_geometry(
     })
 }
 
+/// Привязка к сетке — одна реализация в core (её же использует WM при отпускании).
+pub use nosi_news_core::snap_to_grid;
+
+/// Обратная связь при перетаскивании: мягкая тень снаружи окна и сетка
+/// привязки. Предпросмотр «куда встанет» при шаге сетки 8 px бесполезен —
+/// окно почти всегда уже рядом с узлом, поэтому показываем саму сетку.
+pub fn draw_drag_feedback(f: &mut Frame, scene: &SceneGraph, cam: &Camera, id: u32, grid: i64) {
+    let Some(idx) = scene.index_of(id) else {
+        return;
+    };
+    let (wx, wy, ww, wh) = card_rect(scene, idx);
+    let (sx, sy) = cam.world_to_screen(wx, wy);
+    let sw = ((ww as f64) * cam.zoom).round().max(1.0) as i32;
+    let sh = ((wh as f64) * cam.zoom).round().max(1.0) as i32;
+
+    if grid > 1 {
+        draw_grid(f, cam, grid);
+    }
+    // тень рисуем только ВНЕ окна: иначе она затемняет само содержимое
+    shadow_outside(f, sx + 3, sy + 5, sw, sh, 70, (sx, sy, sw, sh));
+    shadow_outside(f, sx + 7, sy + 9, sw, sh, 35, (sx, sy, sw, sh));
+}
+
+/// Сетка привязки: точки каждые `step` мировых пикселей, только в видимой части.
+fn draw_grid(f: &mut Frame, cam: &Camera, step: i64) {
+    let (x0, y0, x1, y1) = cam.visible_world(f.w, f.h);
+    let color = [0x2a, 0x31, 0x34];
+    let mut wy = (y0 / step) * step;
+    while wy <= y1 {
+        let mut wx = (x0 / step) * step;
+        while wx <= x1 {
+            let (px, py) = cam.world_to_screen(wx, wy);
+            f.put(px, py, color);
+            wx += step;
+        }
+        wy += step;
+    }
+}
+
+/// Полупрозрачная тень, не задевающая прямоугольник окна.
+fn shadow_outside(f: &mut Frame, x: i32, y: i32, w: i32, h: i32, alpha: u8, skip: (i32, i32, i32, i32)) {
+    let a = alpha as f64 / 255.0;
+    let (skx, sky, skw, skh) = skip;
+    for yy in y..y + h {
+        for xx in x..x + w {
+            if xx < 0 || yy < 0 || xx >= f.w as i32 || yy >= f.h as i32 {
+                continue;
+            }
+            let inside = xx >= skx && xx < skx + skw && yy >= sky && yy < sky + skh;
+            if inside {
+                continue;
+            }
+            let i = ((yy as u32 * f.w + xx as u32) * 4) as usize;
+            for c in 0..3 {
+                let dst = f.rgba[i + c] as f64;
+                f.rgba[i + c] = (dst * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
 /// Подсветка наведения: тонкая рамка вокруг узла под курсором. Нужна, чтобы
 /// было видно, на что сработает клик, — без неё интерфейс «слепой».
 pub fn draw_hover(f: &mut Frame, scene: &SceneGraph, cam: &Camera, id: u32) {
@@ -782,6 +843,58 @@ mod tests {
         let cam_on = Camera::new(0.0, -10.0, 0.1);
         let (drawn2, _) = render_scene(&mut f, &scene, &cam_on);
         assert!(drawn2 > 0);
+    }
+
+    #[test]
+    fn drag_feedback_shadows_outside_and_shows_the_grid() {
+        let mut scene = SceneGraph::new();
+        scene.add(5, 40, 40, "CARD 5");
+        let cam = Camera::default();
+        let mut f = Frame::new(320, 220);
+        f.rect(0, 0, 320, 220, [40, 40, 40]); // светлее фона: тень заметна
+        let before = f.rgba.clone();
+        draw_drag_feedback(&mut f, &scene, &cam, 5, 8);
+
+        // тень есть снаружи окна…
+        let (wx, wy, ww, wh) = card_rect(&scene, 0);
+        let (sx, sy) = cam.world_to_screen(wx, wy);
+        let mut outside_dark = 0;
+        let mut inside_dark = 0;
+        for y in 0..220i32 {
+            for x in 0..320i32 {
+                let i = ((y as u32 * 320 + x as u32) * 4) as usize;
+                if f.rgba[i] >= before[i] || before[i] == 0 {
+                    continue;
+                }
+                let inside = x >= sx && x < sx + ww as i32 && y >= sy && y < sy + wh as i32;
+                if inside {
+                    inside_dark += 1;
+                } else {
+                    outside_dark += 1;
+                }
+            }
+        }
+        assert!(outside_dark > 100, "тени под окном нет: {outside_dark}");
+        assert_eq!(inside_dark, 0, "тень залезла на само окно: {inside_dark} пикселей");
+
+        // …и сетка привязки нарисована
+        let grid_px = f
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| &p[..3] == [0x2a, 0x31, 0x34])
+            .count();
+        assert!(grid_px > 20, "сетки нет: {grid_px} точек");
+
+        // при выключенной привязке сетки нет
+        let mut g = Frame::new(320, 220);
+        g.rect(0, 0, 320, 220, [40, 40, 40]);
+        draw_drag_feedback(&mut g, &scene, &cam, 5, 0);
+        let grid_off = g
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| &p[..3] == [0x2a, 0x31, 0x34])
+            .count();
+        assert_eq!(grid_off, 0, "при выключенной сетке её быть не должно");
     }
 
     #[test]

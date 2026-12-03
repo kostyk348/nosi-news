@@ -108,6 +108,18 @@ impl Camera {
 }
 
 /// Габарит карточки узла в мировых координатах (оценка по тексту, как рисует рендер).
+/// Положение после привязки к сетке `grid` мировых пикселей. Одна реализация
+/// на весь проект: предпросмотр в рендере и фактическая привязка в WM обязаны
+/// считать одинаково, иначе рамка-подсказка врёт.
+pub fn snap_to_grid(x: i64, y: i64, grid: i64) -> (i64, i64) {
+    if grid <= 1 {
+        return (x, y);
+    }
+    let sx = ((x as f64) / (grid as f64)).round() as i64 * grid;
+    let sy = ((y as f64) / (grid as f64)).round() as i64 * grid;
+    (sx, sy)
+}
+
 pub fn card_rect(scene: &SceneGraph, idx: usize) -> (i64, i64, i64, i64) {
     let label = &scene.texts[idx];
     let w = ((label.chars().count() as i64) * 6 + 18).max(64);

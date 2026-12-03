@@ -66,11 +66,13 @@ pub struct Wm {
     pub focused: Option<u32>,
     grab: Option<Grab>,
     pub agg: DeltaAgg,
+    /// Шаг сетки привязки в мировых пикселях (0/1 — без привязки).
+    pub snap_grid: i64,
 }
 
 impl Wm {
     pub fn new() -> Self {
-        Self { z: Vec::new(), focused: None, grab: None, agg: DeltaAgg::new(40) }
+        Self { z: Vec::new(), focused: None, grab: None, agg: DeltaAgg::new(40), snap_grid: 8 }
     }
 
     /// Кто под курсором — нужно для подсветки наведения в живой сессии.
@@ -160,7 +162,11 @@ impl Wm {
         if let Some(Grab::Window { id, .. }) = self.grab {
             self.agg.flush(); // промежуточный pending не нужен — отдадим актуальный
             if let Some(i) = scene.index_of(id) {
-                let (x, y) = (scene.x[i], scene.y[i]);
+                // Привязка к сетке на отпускании: тот же расчёт, что в предпросмотре
+                // (render::snap_to_grid), иначе рамка-подсказка врала бы.
+                let (x, y) = crate::snap_to_grid(scene.x[i], scene.y[i], self.snap_grid);
+                scene.x[i] = x;
+                scene.y[i] = y;
                 if let Some(d) = scene.set_pos(id, x, y) {
                     out.push(Action::SendDelta(d));
                 }
@@ -180,6 +186,14 @@ impl Wm {
     pub fn is_grabbing_window(&self) -> bool {
         matches!(self.grab, Some(Grab::Window { .. }))
     }
+
+    /// Какое окно тащим прямо сейчас — для тени и предпросмотра привязки.
+    pub fn dragged(&self) -> Option<u32> {
+        match self.grab {
+            Some(Grab::Window { id, .. }) => Some(id),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -193,6 +207,42 @@ mod tests {
         s.add(2, 20, 94, "PRESSURE 4.6 BAR");
         s.add(9, 420, 60, "NODE 3 ONLINE");
         s
+    }
+
+    #[test]
+    fn drag_is_visible_to_the_ui_and_snaps_on_release() {
+        use crate::{Camera, snap_to_grid};
+        let mut cam = Camera::default();
+        let mut s = scene();
+        let mut wm = Wm::new();
+
+        assert_eq!(wm.dragged(), None, "до захвата ничего не тащим");
+        // Клик по окну PUMP 1 (мировые 20..128 x, 60..82 y) — экранные координаты
+        // при zoom 1 и нулевой панораме совпадают с мировыми.
+        wm.pointer_down(&s, &cam, 40, 70);
+        assert_eq!(wm.dragged(), Some(1), "после клика тащим окно 1");
+
+        // Тянем в мировую точку, не кратную шагу сетки.
+        let _ = wm.pointer_move(&mut s, &mut cam, 133, 111, 100);
+        let idx = s.index_of(1).expect("окно 1 в сцене");
+        let (x, y) = (s.x[idx], s.y[idx]);
+        assert!((x % 8 != 0) || (y % 8 != 0), "для теста нужна позиция вне сетки, получили ({x},{y})");
+
+        let _ = wm.pointer_up(&mut s);
+        assert_eq!(wm.dragged(), None, "после отпускания ничего не тащим");
+        let (sx, sy) = snap_to_grid(x, y, wm.snap_grid);
+        assert_eq!((s.x[idx], s.y[idx]), (sx, sy), "окно не привязалось к сетке");
+        // и позиция действительно лежит на сетке
+        assert_eq!(s.x[idx] % wm.snap_grid, 0);
+        assert_eq!(s.y[idx] % wm.snap_grid, 0);
+    }
+
+    #[test]
+    fn snap_can_be_disabled() {
+        use crate::snap_to_grid;
+        assert_eq!(snap_to_grid(13, -7, 0), (13, -7), "grid 0 — без привязки");
+        assert_eq!(snap_to_grid(13, -7, 1), (13, -7), "grid 1 — без привязки");
+        assert_eq!(snap_to_grid(13, -7, 8), (16, -8), "grid 8 — к ближайшему узлу");
     }
 
     /// Утилита: применить дельту к сцене-клону (как приёмник) и вернуть позицию.

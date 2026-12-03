@@ -6,7 +6,8 @@ use nosi_news_core::wm::Wm;
 use nosi_news_core::{card_rect, Camera};
 use nosi_l5_surface::SceneGraph;
 use nosi_news_render::{
-    draw_hints, draw_hover, draw_minimap, draw_status_bar, render_scene_ordered, Frame, BG,
+    draw_drag_feedback, draw_hints, draw_hover, draw_minimap, draw_status_bar,
+    render_scene_ordered, Frame, BG,
 };
 
 fn main() {
@@ -19,7 +20,7 @@ fn main() {
     scene.add(7, 40, 60, "ТЕРМИНАЛ X11");
     scene.add(2, 40, 320, "ДАВЛЕНИЕ 4.6 БАР");
     scene.add(6, 420, 60, "УЗЕЛ 3 ONLINE");
-    let cam = Camera::default();
+    let mut cam = Camera::default();
 
     let mut wm = Wm::new();
     wm.focused = Some(7);
@@ -29,6 +30,13 @@ fn main() {
     let order = wm.render_order(&scene);
     render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
     draw_minimap(&mut f, &scene, &cam);
+
+    // Тащим первое окно: должно быть видно тень и штриховой предпросмотр привязки.
+    wm.pointer_down(&scene, &cam, 60, 70);
+    let _ = wm.pointer_move(&mut scene, &mut cam, 96, 88, 100);
+    if let Some(id) = wm.dragged() {
+        draw_drag_feedback(&mut f, &scene, &cam, id, wm.snap_grid);
+    }
 
     // Указатель стоит на втором окне: оно и подсвечивается.
     let (wx, wy, ww, _) = card_rect(&scene, 1);

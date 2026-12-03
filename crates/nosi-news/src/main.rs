@@ -350,6 +350,9 @@ fn run_window(mut scene: SceneGraph) {
         let order = wm.render_order(&scene);
         let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
         draw_minimap(&mut f, &scene, &cam);
+        if let Some(id) = wm.dragged() {
+            nosi_news_render::draw_drag_feedback(&mut f, &scene, &cam, id, wm.snap_grid);
+        }
         if let Some(target) = wm.target_under(&scene, &cam, cx, cy) {
             nosi_news_render::draw_hover(&mut f, &scene, &cam, target);
         }
@@ -559,6 +562,10 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
         let order = wm.render_order(&scene);
         let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
         draw_minimap(&mut f, &scene, &cam);
+        // Пока окно тащат — тень и предпросмотр привязки к сетке.
+        if let Some(id) = wm.dragged() {
+            nosi_news_render::draw_drag_feedback(&mut f, &scene, &cam, id, wm.snap_grid);
+        }
         // Подсветка наведения: видно, на что сработает клик.
         if let Some(target) = wm.target_under(&scene, &cam, cx, cy) {
             nosi_news_render::draw_hover(&mut f, &scene, &cam, target);
