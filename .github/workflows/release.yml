@@ -19,7 +19,7 @@ jobs:
       - name: deps for wayland build
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
       - name: build
-        run: cargo build --release -p nosi-news --features window
+        run: cargo build --release -p nosi-news --features window,a11y,egl
       - name: package
         run: |
           set -e
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: build
-        run: cargo build --release -p nosi-news --features window
+        run: cargo build --release -p nosi-news --features window,a11y,egl
       - name: package and upload
         shell: bash
         env:

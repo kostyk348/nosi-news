@@ -1,4 +1,4 @@
-# N-OSI NeWS v0.5.0 — AT-SPI на шине и EGL-путь
+# N-OSI NeWS v0.5.1 — AT-SPI на шине и EGL-путь
 
 ## Новое
 
@@ -23,6 +23,12 @@
 - Регистрации в `at-spi2-registryd` и событий фокуса — дерево пассивное.
 - DRM-скан-аута плоскостей, видео-деки VA-API.
 
+## Сборка
+
+Релизные бинари собираются с фичами `window,a11y,egl`: `--a11y-serve` и
+`--gpu-probe` есть в архиве; без видеодрайвера `--gpu-probe` честно скажет,
+что EGL недоступен.
+
 ## Артефакты
 
-`nosi-news-v0.5.0-linux-x86_64.tar.gz`, `nosi-news-v0.5.0-win64.zip`, `SHA256SUMS.txt`.
+`nosi-news-v0.5.1-linux-x86_64.tar.gz`, `nosi-news-v0.5.1-win64.zip`, `SHA256SUMS.txt`.
