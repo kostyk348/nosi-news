@@ -534,13 +534,13 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
 /// вставляем в сцену через Portal — проверка, что чужой пиксель живёт в нашем
 /// холсте с зумом и LOD.
 fn legacy_terminal() -> nosi_news_render::portal::PixelSurface {
-    use nosi_news_render::{ACC, BG, CARD, FG, LINE, MUT};
-    let (w, h) = (320u32, 200u32);
+    use nosi_news_render::{ACC, BG, FG};
+    let (w, h) = (320u32, 190u32);
     let mut f = Frame::new(w, h);
+    // Это БУФЕР КЛИЕНТА, а не окно: рамку и заголовок рисует композитор.
+    // Раньше здесь была своя шапка — она дублировала заголовок узла, и линия
+    // шапки перечёркивала текст заголовка.
     f.rect(0, 0, w as i32, h as i32, BG);
-    f.rect(0, 0, w as i32, 18, CARD);
-    f.rect(0, 17, w as i32, 1, ACC);
-    f.text(6, 5, "LEGACY TERM  (X11 BRIDGE)", MUT);
     let lines = [
         "user@nosi:~$ n-osi status",
         "node   3475F98BD59FCFC",
@@ -554,9 +554,9 @@ fn legacy_terminal() -> nosi_news_render::portal::PixelSurface {
         "  6  NODE 3 ONLINE",
     ];
     for (i, l) in lines.iter().enumerate() {
-        f.text(8, 28 + i as i32 * 12, l, if i == 0 || i == 6 { ACC } else { FG });
+        let color = if i == 0 || i == 6 { ACC } else { FG };
+        f.text(8, 10 + i as i32 * 14, l, color);
     }
-    f.rect(0, (h - 1) as i32, w as i32, 1, LINE);
     nosi_news_render::portal::PixelSurface::new(w, h, f.rgba).expect("буфер терминала")
 }
 

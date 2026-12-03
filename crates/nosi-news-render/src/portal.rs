@@ -176,6 +176,19 @@ pub fn draw_portal(f: &mut Frame, scene: &SceneGraph, cam: &Camera, portals: &Po
     let sh = ((surf.h as f64) * cam.zoom).round().max(1.0) as i32;
     let _ = ww;
 
+    // Декорации рисует композитор, а не клиент: буфер клиента — это только
+    // содержимое окна. Заголовок берём из текста узла сцены и рисуем TTF-шрифтом:
+    // у 5×7 нет кириллицы, а имена узлов русские («ТЕРМИНАЛ X11»).
+    let title_h = ((13.0 * cam.zoom).round() as i32).max(11);
+    let title = scene.texts[idx].to_uppercase();
+    f.rect(sx, sy - title_h, sw, title_h, crate::PANEL_DARK);
+    f.rect(sx, sy - 1, sw, 1, crate::BORDER);
+    f.rect(sx, sy - title_h, 1, title_h, crate::BORDER);
+    f.rect(sx + sw - 1, sy - title_h, 1, title_h, crate::BORDER);
+    let fs = (10.0 * cam.zoom as f32).clamp(7.0, 20.0);
+    let style = crate::typeface::TextStyle::mono(fs, crate::TEXT);
+    crate::typeface::draw(f, sx + 6, sy - title_h + 2, &title, &style);
+
     match cam.lod() {
         Lod::Full | Lod::Compact => {
             if sw <= 0 || sh <= 0 {
@@ -272,6 +285,28 @@ mod tests {
         assert_eq!(PixelSurface::new(0, 10, vec![]).unwrap_err(), PortalErr::BadSize);
         assert_eq!(PixelSurface::new(10, 10, vec![0; 10]).unwrap_err(), PortalErr::BadBuffer);
         assert!(PixelSurface::new(2, 2, solid(2, 2, [255, 0, 0, 255])).is_ok());
+    }
+
+    #[test]
+    fn portal_gets_a_compositor_title_bar() {
+        use crate::{Camera, Frame, PANEL_DARK};
+        let mut scene = SceneGraph::new();
+        scene.add(42, 0, 60, "LEGACY TERM (X11 BRIDGE)");
+        let mut portals = Portals::new();
+        let surf = PixelSurface::new(8, 4, solid(8, 4, [0x20, 0x20, 0x20, 0xff])).expect("surface");
+        portals.attach(&scene, 42, surf).expect("attach");
+        let cam = Camera::default();
+        let mut f = Frame::new(400, 300);
+        assert!(draw_portal(&mut f, &scene, &cam, &portals, 42), "портал не нарисован");
+
+        // над содержимым окна — плита заголовка, нарисованная композитором:
+        // в кадре нет других источников цвета PANEL_DARK
+        let plate = f
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| &p[..3] == PANEL_DARK)
+            .count();
+        assert!(plate > 40, "нет плиты заголовка над окном: {plate} пикселей");
     }
 
     #[test]
