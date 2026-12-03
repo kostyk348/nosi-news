@@ -1,33 +1,29 @@
-# N-OSI NeWS v0.3.0 — первый скачиваемый бинарь
+# N-OSI NeWS v0.4.0 — доступность, замок, плоскости
 
-## Что внутри
+## Новое
 
-- **`nosi-news --window`** — живой десктоп в окне: панорама, зум, перетаскивание, шелл из конфига.
-- **Удалённый экран:** `--serve-scene` / `--push-scene` (через N-OSI-капсулы) / `--view`, ввод `--click`.
-- **X11 и Wayland:** `--session` поднимает Wayland-эндпоинт и Xwayland (Linux).
-- **Снимки и витрины:** `--hero`, `--shell-demo`, `--duo`, `--view-demo`, `--capture-demo "<окно Windows>"`.
-- **`--version`** — теперь бинарь сообщает свою версию.
-
-## Артефакты
-
-- `nosi-news-v0.3.0-linux-x86_64.tar.gz` — `nosi-news`, `SHA256SUMS.txt`, `README.md`, `docs/`
-- `nosi-news-v0.3.0-win64.zip` — `nosi-news.exe`, `SHA256SUMS.txt`, `README.md`
-
-## Быстрый старт
-
-```bash
-nosi-news --version
-nosi-news --window                      # живой десктоп
-nosi-news --hero                        # витринный кадр → docs/hero.png
-nosi-news --serve-scene 0.0.0.0:7100    # раздать мир
-nosi-news --view 192.168.1.5:7100       # смотреть чужой мир
-```
-
-Через N-OSI: `nosi-tund --scene 127.0.0.1:7201` на обоих узлах,
-`nosi-news --push-scene 127.0.0.1:7201` у хоста, `nosi-news --view 127.0.0.1:7202` у зрителя.
+- **Доступность:** `core::a11y` строит семантическое дерево сцены — роль, имя,
+  границы, фокус — и отдаёт его JSON (`--a11y-dump`). Это база для моста AT-SPI:
+  сцена уже семантическая, пиксельный анализ не нужен.
+- **Блокировка экрана:** `nosi-shell::lock` — оверлей, PIN (только цифры ≥ 4),
+  лимит 3 попытки, поведение fail-closed без PIN (`--lock-demo`).
+- **Модель плоскостей (GPU-путь):** `render::plane` — буфер, масштаб, альфа, z;
+  CPU-референс композитинга для побайтовых проверок и будущего EGL/DRM-бэкенда
+  (`--planes-demo`).
+- **Шаринг окна и IME** (из 0.3.x): кадры окна PNG по N-OSI с правом `read`,
+  `zwp_text_input_v3` с `commit_string`.
 
 ## Проверено
 
-- CI: `test (ubuntu)`, `test (windows)`, `xwayland-e2e`, `session-e2e` — `success`.
-- 65 тестов в 9 крейтах.
-- Локально: сцена по капсулам — 11 объектов, 240 дельт за 6 с; ввод `--click 400,300` доехал и вернулся.
+- 80 тестов (было 67), CI: ubuntu + windows, xwayland-e2e, session-e2e — success.
+- Демо-кадры: `docs/lock.png` (замок), `docs/planes.png` (две плоскости),
+  `--a11y-dump` выдаёт JSON дерева.
+- Паритет с X11: **20 ✅ / 6 🟡 / 2 ⬜ из 28**.
+
+## Артефакты
+
+- `nosi-news-v0.4.0-linux-x86_64.tar.gz`, `nosi-news-v0.4.0-win64.zip` (+ SHA256)
+
+## Дальше
+
+Мост AT-SPI (D-Bus), EGL/DRM-бэкенд плоскостей, HDR/VRR.
