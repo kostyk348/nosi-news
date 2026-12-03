@@ -35,6 +35,23 @@ fn demo_scene() -> SceneGraph {
     s
 }
 
+/// Усиление указателя: `--pointer-gain` (по умолчанию 1.0 = как отдаёт evdev).
+/// Хранится атомарно, потому что парсится в `main`, а используется в циклах сессии.
+static POINTER_GAIN_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn set_pointer_gain(gain: f64) {
+    POINTER_GAIN_BITS.store(gain.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn pointer_gain() -> f64 {
+    let bits = POINTER_GAIN_BITS.load(std::sync::atomic::Ordering::Relaxed);
+    if bits == 0 {
+        1.0
+    } else {
+        f64::from_bits(bits)
+    }
+}
+
 fn main() {
     let mut out = std::path::PathBuf::from("news-desktop.png");
     let mut zoom = 1.0f64;
@@ -54,6 +71,10 @@ fn main() {
                 pan.1 = it.next().expect("--pan y").parse().expect("pan y");
             }
             "--wm-demo" => wm_demo = true,
+            "--pointer-gain" => {
+                let value: f64 = it.next().expect("--pointer-gain число").parse().expect("gain");
+                set_pointer_gain(value);
+            }
             "--probe" => {
                 probe();
                 return;
@@ -280,8 +301,17 @@ fn run_window(mut scene: SceneGraph) {
         for ev in seat.poll() {
             match ev {
                 RawInput::Rel(r) => {
-                    cx = (cx + r.dx).clamp(0, w as i32 - 1);
-                    cy = (cy + r.dy).clamp(0, h as i32 - 1);
+                    let (nx, ny) = nosi_news_core::pointer::move_pointer(
+                        cx,
+                        cy,
+                        r.dx,
+                        r.dy,
+                        pointer_gain(),
+                        w,
+                        h,
+                    );
+                    cx = nx;
+                    cy = ny;
                 }
                 RawInput::Btn { btn: Btn::Left, down: true } => {
                     wm.pointer_down(&scene, &cam, cx, cy);
@@ -320,7 +350,10 @@ fn run_window(mut scene: SceneGraph) {
         let order = wm.render_order(&scene);
         let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
         draw_minimap(&mut f, &scene, &cam);
-        f.cursor(cx, cy);
+        if let Some(target) = wm.target_under(&scene, &cam, cx, cy) {
+            nosi_news_render::draw_hover(&mut f, &scene, &cam, target);
+        }
+        f.pointer(cx, cy);
         nosi_news_render::draw_status_bar(
             &mut f,
             &format!(
@@ -333,6 +366,7 @@ fn run_window(mut scene: SceneGraph) {
         );
         nosi_news_render::scanlines(&mut f);
         nosi_news_render::vignette(&mut f);
+        nosi_news_render::draw_hints(&mut f, "SUPER+TAB  CTRL+-  SUPER+ARROWS");
         if let Err(e) = seat.present(&f.rgba) {
             eprintln!("кадр: {e}");
             break;
@@ -434,8 +468,17 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
         for ev in input.poll() {
             match ev {
                 RawInput::Rel(r) => {
-                    cx = (cx + r.dx).clamp(0, seat.width as i32 - 1);
-                    cy = (cy + r.dy).clamp(0, seat.height as i32 - 1);
+                    let (nx, ny) = nosi_news_core::pointer::move_pointer(
+                        cx,
+                        cy,
+                        r.dx,
+                        r.dy,
+                        pointer_gain(),
+                        seat.width,
+                        seat.height,
+                    );
+                    cx = nx;
+                    cy = ny;
                 }
                 RawInput::Btn { btn: Btn::Left, down: true } => {
                     wm.pointer_down(&scene, &cam, cx, cy);
@@ -516,8 +559,13 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
         let order = wm.render_order(&scene);
         let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
         draw_minimap(&mut f, &scene, &cam);
+        // Подсветка наведения: видно, на что сработает клик.
+        if let Some(target) = wm.target_under(&scene, &cam, cx, cy) {
+            nosi_news_render::draw_hover(&mut f, &scene, &cam, target);
+        }
         // В живой сессии — обычная стрелка: с ней работают, а не любуются кадром.
         f.pointer(cx, cy);
+        nosi_news_render::draw_hints(&mut f, "SUPER+TAB  CTRL+-  SUPER+ARROWS");
 
         // RGBA -> XRGB8888 (alpha 0xFF игнорируется KMS, но поле должно быть заполнено)
         let mut xrgb = Vec::with_capacity(f.rgba.len());

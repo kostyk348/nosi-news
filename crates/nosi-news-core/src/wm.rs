@@ -73,6 +73,11 @@ impl Wm {
         Self { z: Vec::new(), focused: None, grab: None, agg: DeltaAgg::new(40) }
     }
 
+    /// Кто под курсором — нужно для подсветки наведения в живой сессии.
+    pub fn target_under(&self, scene: &SceneGraph, cam: &Camera, sx: i32, sy: i32) -> Option<u32> {
+        hit_test(scene, cam, sx, sy).map(|idx| scene.ids[idx])
+    }
+
     /// Поднять окно наверх z-порядка.
     pub fn raise(&mut self, id: u32) {
         self.z.retain(|z| *z != id);

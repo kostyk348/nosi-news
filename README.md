@@ -130,6 +130,7 @@ cargo run -p nosi-news -- --seat                         # DRM/KMS на TTY (doc
 | `--session` | Wayland-эндпоинт + Xwayland + сцена одной командой |
 | `--serve-scene`, `--view` | раздать и принять мир по UDP |
 | `--seat` | реальный DRM/KMS-выход (Linux, нужен TTY) |
+| `--pointer-gain N` | усиление указателя для `--seat`/`--window`: 1.0 — как отдаёт evdev, 2.0 — вдвое быстрее (на 4K почти обязательно) |
 
 ---
 

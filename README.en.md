@@ -123,6 +123,7 @@ cargo run -p nosi-news -- --seat                         # DRM/KMS session (docs
 | `--session` | Wayland endpoint + Xwayland + scene in one command |
 | `--serve-scene`, `--view` | serve and receive the world over UDP |
 | `--seat` | real DRM/KMS output (Linux, needs a TTY) |
+| `--pointer-gain N` | pointer gain for `--seat`/`--window`: 1.0 = raw evdev deltas, 2.0 = twice as fast (on 4K it is close to mandatory) |
 
 ---
 

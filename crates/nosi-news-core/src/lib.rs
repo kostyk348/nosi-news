@@ -15,6 +15,7 @@ pub mod keys;
 pub mod output;
 pub mod wm;
 pub mod a11y;
+pub mod pointer;
 
 /// Порог полного рендера (zoom выше — текст и рамки).
 pub const LOD_FULL_MIN: f64 = 0.50;

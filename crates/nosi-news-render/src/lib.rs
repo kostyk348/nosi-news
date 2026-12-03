@@ -583,6 +583,36 @@ pub fn minimap_geometry(
     })
 }
 
+/// Подсветка наведения: тонкая рамка вокруг узла под курсором. Нужна, чтобы
+/// было видно, на что сработает клик, — без неё интерфейс «слепой».
+pub fn draw_hover(f: &mut Frame, scene: &SceneGraph, cam: &Camera, id: u32) {
+    let Some(idx) = scene.index_of(id) else {
+        return;
+    };
+    let (wx, wy, ww, wh) = card_rect(scene, idx);
+    let (sx, sy) = cam.world_to_screen(wx, wy);
+    let sw = ((ww as f64) * cam.zoom).round().max(1.0) as i32;
+    let sh = ((wh as f64) * cam.zoom).round().max(1.0) as i32;
+    // Рамка на 2 px снаружи: не перекрывает содержимое окна.
+    f.rect(sx - 2, sy - 2, sw + 4, 1, ACC);
+    f.rect(sx - 2, sy + sh + 1, sw + 4, 1, ACC);
+    f.rect(sx - 2, sy - 2, 1, sh + 4, ACC);
+    f.rect(sx + sw + 1, sy - 2, 1, sh + 4, ACC);
+}
+
+/// Подсказки клавиш в статус-баре: их видно, а не надо угадывать.
+pub fn draw_hints(f: &mut Frame, hints: &str) {
+    use crate::typeface::{self, TextStyle};
+    let h = 22;
+    let y = f.h as i32 - h;
+    let style = TextStyle::mono(8.0, MUT).tracking(0.4);
+    let width = typeface::measure(hints, &style) as i32;
+    let x = (f.w as i32 - width - 14).max(0);
+    // подложка, чтобы подсказка не липла к телеметрии слева
+    f.rect(x - 6, y + 1, width + 12, h - 2, [5, 6, 8]);
+    typeface::draw(f, x, y + 6, hints, &style);
+}
+
 /// Быстрая проверка: PNG-буфер начинается с сигнатуры PNG.
 pub fn assert_png(path: &std::path::Path) {
     let b = std::fs::read(path).expect("png прочитан");
@@ -752,6 +782,37 @@ mod tests {
         let cam_on = Camera::new(0.0, -10.0, 0.1);
         let (drawn2, _) = render_scene(&mut f, &scene, &cam_on);
         assert!(drawn2 > 0);
+    }
+
+    #[test]
+    fn hover_outline_sits_around_the_node() {
+        let mut scene = SceneGraph::new();
+        scene.add(9, 30, 40, "CARD 9");
+        let cam = Camera::default();
+        let mut f = Frame::new(200, 160);
+        let before = f.rgba.clone();
+        draw_hover(&mut f, &scene, &cam, 9);
+        let changed = f
+            .rgba
+            .chunks_exact(4)
+            .zip(before.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(changed > 40, "рамка наведения не нарисована: {changed}");
+        // неизвестный узел — ничего не рисуем и не паникуем
+        draw_hover(&mut f, &scene, &cam, 999);
+    }
+
+    #[test]
+    fn hints_are_drawn_in_the_status_bar() {
+        let mut f = Frame::new(640, 400);
+        draw_hints(&mut f, "SUPER+TAB · CTRL+/- · SUPER+LEFT/RIGHT");
+        let band = (f.h as usize - 22) * f.w as usize;
+        let lit = f.rgba[band * 4..]
+            .chunks_exact(4)
+            .filter(|p| p[0] > 60)
+            .count();
+        assert!(lit > 30, "подсказки не видны: {lit} ярких пикселей");
     }
 
     #[test]
