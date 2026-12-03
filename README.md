@@ -14,6 +14,7 @@
 [![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#совместимость)
 [![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#совместимость)
 [![tests](https://img.shields.io/badge/tests-65%20passing-3fa66a.svg)](#быстрый-старт)
+[![release](https://img.shields.io/badge/release-v0.3.0-bb7125.svg)](https://github.com/kostyk348/nosi-news/releases/latest)
 
 [Сайт](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
 
@@ -89,6 +90,17 @@
 | Проверка | `--shell-check` находит опечатки и предупреждает о странном конфиге |
 
 ---
+
+## Скачать
+
+Готовые бинари — в [релизах](https://github.com/kostyk348/nosi-news/releases/latest):
+
+| Платформа | Файл |
+|---|---|
+| Windows | `nosi-news-v0.3.0-win64.zip` (`nosi-news.exe`) |
+| Linux | `nosi-news-v0.3.0-linux-x86_64.tar.gz` |
+
+Проверка после скачивания: `nosi-news --version` → `nosi-news 0.3.0 (N-OSI NeWS)`.
 
 ## Быстрый старт
 

@@ -90,6 +90,17 @@ One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · 
 
 ---
 
+## Download
+
+Prebuilt binaries live in [releases](https://github.com/kostyk348/nosi-news/releases/latest):
+
+| Platform | File |
+|---|---|
+| Windows | `nosi-news-v0.3.0-win64.zip` (`nosi-news.exe`) |
+| Linux | `nosi-news-v0.3.0-linux-x86_64.tar.gz` |
+
+Check after download: `nosi-news --version` → `nosi-news 0.3.0 (N-OSI NeWS)`.
+
 ## Quick start
 
 ```bash
