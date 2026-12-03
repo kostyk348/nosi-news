@@ -329,6 +329,8 @@ fn main() {
 #[cfg(feature = "window")]
 fn run_window(mut scene: SceneGraph) {
     let mut typed = String::new();
+    // тянем миникарту, а не окно: камера следует за курсором
+    let mut minimap_drag = false;
     use nosi_news_display::map::{Btn, RawInput};
     use nosi_news_display::seat::{MinifbSeat, SeatBackend};
     use nosi_news_display::SeatMode;
@@ -369,12 +371,25 @@ fn run_window(mut scene: SceneGraph) {
                     cy = ny;
                 }
                 RawInput::Btn { btn: Btn::Left, down: true } => {
-                    wm.pointer_down(&scene, &cam, cx, cy);
-                    left = true;
+                    // клик по миникарте — навигация, а не клик по сцене
+                    if let Some(g) = nosi_news_render::minimap_geometry(&scene, &cam, w, h) {
+                        if g.contains(cx, cy) {
+                            let (wx, wy) = g.from_map(cx, cy);
+                            cam.center_on(wx, wy, w, h);
+                            minimap_drag = true;
+                        } else {
+                            wm.pointer_down(&scene, &cam, cx, cy);
+                            left = true;
+                        }
+                    } else {
+                        wm.pointer_down(&scene, &cam, cx, cy);
+                        left = true;
+                    }
                 }
                 RawInput::Btn { btn: Btn::Left, down: false } => {
                     let _ = wm.pointer_up(&mut scene);
                     left = false;
+                    minimap_drag = false;
                 }
                 RawInput::Btn { btn: Btn::WheelUp, .. } => {
                     let _ = wm.wheel(&mut cam, cx, cy, 1.0);
@@ -392,7 +407,13 @@ fn run_window(mut scene: SceneGraph) {
                 _ => {}
             }
         }
-        if left {
+        if minimap_drag {
+            // скраб по миникарте: камера следует за курсором
+            if let Some(g) = nosi_news_render::minimap_geometry(&scene, &cam, w, h) {
+                let (wx, wy) = g.from_map(cx, cy);
+                cam.center_on(wx, wy, w, h);
+            }
+        } else if left {
             let now = t0.elapsed().as_millis() as u64;
             let _ = wm.pointer_move(&mut scene, &mut cam, cx, cy, now);
         }
@@ -522,6 +543,7 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
     let mut cx = (seat.width / 2) as i32;
     let mut cy = (seat.height / 2) as i32;
     let mut left = false;
+    let mut minimap_drag = false;
     let mut kb = nosi_news_core::keys::Keyboard::new();
     let mut typed = String::new();
     let t0 = std::time::Instant::now();
@@ -543,12 +565,24 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
                     cy = ny;
                 }
                 RawInput::Btn { btn: Btn::Left, down: true } => {
-                    wm.pointer_down(&scene, &cam, cx, cy);
-                    left = true;
+                    // клик по миникарте — навигация, а не клик по сцене
+                    let g = nosi_news_render::minimap_geometry(&scene, &cam, seat.width, seat.height);
+                    match g {
+                        Some(g) if g.contains(cx, cy) => {
+                            let (wx, wy) = g.from_map(cx, cy);
+                            cam.center_on(wx, wy, seat.width, seat.height);
+                            minimap_drag = true;
+                        }
+                        _ => {
+                            wm.pointer_down(&scene, &cam, cx, cy);
+                            left = true;
+                        }
+                    }
                 }
                 RawInput::Btn { btn: Btn::Left, down: false } => {
                     let _ = wm.pointer_up(&mut scene);
                     left = false;
+                    minimap_drag = false;
                 }
                 RawInput::Btn { btn: Btn::WheelUp, .. } => {
                     let _ = wm.wheel(&mut cam, cx, cy, 1.0);
@@ -566,7 +600,12 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
                 _ => {}
             }
         }
-        if left {
+        if minimap_drag {
+            if let Some(g) = nosi_news_render::minimap_geometry(&scene, &cam, seat.width, seat.height) {
+                let (wx, wy) = g.from_map(cx, cy);
+                cam.center_on(wx, wy, seat.width, seat.height);
+            }
+        } else if left {
             let now = t0.elapsed().as_millis() as u64;
             let _ = wm.pointer_move(&mut scene, &mut cam, cx, cy, now);
         }

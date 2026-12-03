@@ -6,8 +6,8 @@ use nosi_news_core::wm::Wm;
 use nosi_news_core::{card_rect, Camera};
 use nosi_l5_surface::SceneGraph;
 use nosi_news_render::{
-    draw_drag_feedback, draw_hints, draw_hover, draw_minimap, draw_status_bar,
-    render_scene_ordered, Frame, BG,
+    draw_drag_feedback, draw_hints, draw_hover, draw_minimap, minimap_geometry,
+    draw_status_bar, render_scene_ordered, Frame, BG,
 };
 
 fn main() {
@@ -21,6 +21,16 @@ fn main() {
     scene.add(2, 40, 320, "ДАВЛЕНИЕ 4.6 БАР");
     scene.add(6, 420, 60, "УЗЕЛ 3 ONLINE");
     let mut cam = Camera::default();
+
+    // Второй аргумент `minimap` — проверить навигацию кликом по карте:
+    // камера должна переехать на точку мира, по которой кликнули.
+    if std::env::args().nth(2).as_deref() == Some("minimap") {
+        let g = minimap_geometry(&scene, &cam, 720, 480).expect("миникарта видна");
+        let (mx, my) = g.to_map(420, 60); // узел «УЗЕЛ 3 ONLINE»
+        let (wx, wy) = g.from_map(mx, my);
+        cam.center_on(wx, wy, 720, 480);
+        println!("клик по миникарте ({mx},{my}) → мир ({wx},{wy}), зум {:.2}", cam.zoom);
+    }
 
     let mut wm = Wm::new();
     wm.focused = Some(7);

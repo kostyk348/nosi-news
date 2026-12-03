@@ -85,6 +85,13 @@ impl Camera {
         self.offset_y = wy as f64 - (sy as f64) / self.zoom;
     }
 
+    /// Поставить мировую точку в центр экрана (клик по миникарте).
+    pub fn center_on(&mut self, wx: i64, wy: i64, w: u32, h: u32) {
+        let z = self.zoom.max(ZOOM_MIN);
+        self.offset_x = wx as f64 - (w as f64 / 2.0) / z;
+        self.offset_y = wy as f64 - (h as f64 / 2.0) / z;
+    }
+
     /// Показать весь мир: зум и смещение такие, что все узлы влезают в окно
     /// с полем `margin` (доля от размера). Пустая сцена — камера по умолчанию.
     pub fn fit(&mut self, scene: &SceneGraph, w: u32, h: u32, margin: f64) {
@@ -211,6 +218,15 @@ mod fit_tests {
         let def = Camera::default();
         assert_eq!(cam.zoom, def.zoom);
         assert_eq!((cam.offset_x, cam.offset_y), (def.offset_x, def.offset_y));
+    }
+
+    #[test]
+    fn center_on_puts_the_world_point_in_the_middle() {
+        let mut cam = Camera::new(0.0, 0.0, 2.0);
+        cam.center_on(1000, 500, 1280, 720);
+        let (sx, sy) = cam.world_to_screen(1000, 500);
+        assert!((sx - 640).abs() <= 1, "X не по центру: {sx}");
+        assert!((sy - 360).abs() <= 1, "Y не по центру: {sy}");
     }
 
     #[test]

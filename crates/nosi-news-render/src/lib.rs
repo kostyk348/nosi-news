@@ -509,6 +509,19 @@ pub struct MinimapGeometry {
 }
 
 impl MinimapGeometry {
+    /// Попадает ли экранная точка в карточку миникарты.
+    pub fn contains(&self, sx: i32, sy: i32) -> bool {
+        sx >= self.x0 && sy >= self.y0 && sx < self.x0 + self.w && sy < self.y0 + self.h
+    }
+
+    /// Обратное преобразование: точка карты → мир. Нужно, чтобы клик по
+    /// миникарте переносил камеру, а не считался кликом по сцене.
+    pub fn from_map(&self, mx: i32, my: i32) -> (i64, i64) {
+        let wx = (mx - self.x0) as f64 / self.scale;
+        let wy = (my - self.y0) as f64 / self.scale;
+        (self.world_x + wx.round() as i64, self.world_y + wy.round() as i64)
+    }
+
     pub fn to_map(&self, x: i64, y: i64) -> (i32, i32) {
         (
             self.x0 + ((x - self.world_x) as f64 * self.scale).round() as i32,
@@ -914,6 +927,32 @@ mod tests {
         assert!(changed > 40, "рамка наведения не нарисована: {changed}");
         // неизвестный узел — ничего не рисуем и не паникуем
         draw_hover(&mut f, &scene, &cam, 999);
+    }
+
+    #[test]
+    fn minimap_maps_clicks_back_to_the_world() {
+        let mut scene = SceneGraph::new();
+        scene.add(1, 0, 0, "A");
+        scene.add(2, 3000, 2000, "B");
+        let cam = Camera::default();
+        let g = minimap_geometry(&scene, &cam, 1280, 720).expect("геометрия миникарты");
+
+        // клик внутри карточки — попадание, снаружи — нет
+        assert!(g.contains(g.x0 + 2, g.y0 + 2));
+        assert!(!g.contains(g.x0 - 1, g.y0 - 1));
+        assert!(!g.contains(g.x0 + g.w, g.y0 + 2));
+
+        // мир → карта → мир: один пиксель карты — это 1/scale мира,
+        // поэтому допуск равен размеру клетки (масштаб квантован),
+        let cell = (1.0 / g.scale).ceil() as i64 + 1;
+        for (wx, wy) in [(0i64, 0i64), (3000, 2000), (1500, 1000)] {
+            let (mx, my) = g.to_map(wx, wy);
+            let (bx, by) = g.from_map(mx, my);
+            assert!(
+                (bx - wx).abs() <= cell && (by - wy).abs() <= cell,
+                "точка ({wx},{wy}) вернулась как ({bx},{by}); клетка карты {cell} мира"
+            );
+        }
     }
 
     #[test]
