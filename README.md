@@ -68,7 +68,7 @@
 | | |
 |---|---|
 | Клавиатура | физические коды, модификаторы, CapsLock, раскладки **EN/RU**, автоповтор |
-| Биндинги | `Super+Esc`, `Alt+Tab` (перебор всех окон: нижнее поднимается, `Shift` — назад), `Ctrl+Shift+Q`, `Super+←/→`, `Ctrl+±`, `Super+Space` |
+| Биндинги | `Super+Esc` — выход, `Alt+Tab` / `Shift+Alt+Tab` — перебор всех окон, `Ctrl+Shift+Q` и `Alt+F4` — закрыть окно с фокусом, `Super+↑` — обзор всего мира, `Super+↓` — камера по умолчанию, `Super+←/→` — перебор, `Ctrl+=`/`Ctrl+-` — зум, `Alt+Space` — раскладка |
 | Клиентам | `wl_seat`: XKB-keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
 | Буфер | `wl_data_device_manager`: selection и DnD — e2e A→B |
 

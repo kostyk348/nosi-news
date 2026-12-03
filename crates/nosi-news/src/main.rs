@@ -57,10 +57,12 @@ fn pointer_gain() -> f64 {
 fn apply_keys(
     evs: Vec<nosi_news_core::keys::KeyEvent>,
     wm: &mut Wm,
+    scene: &mut SceneGraph,
     cam: &mut Camera,
     kb: &mut nosi_news_core::keys::Keyboard,
     typed: &mut String,
     cursor: (i32, i32),
+    screen: (u32, u32),
 ) -> bool {
     use nosi_news_core::keys::{Command as Cmd, KeyEvent};
     for ev in evs {
@@ -82,6 +84,16 @@ fn apply_keys(
             }
             KeyEvent::Command(Cmd::FocusPrev) => {
                 let _ = wm.cycle_focus(-1);
+            }
+            KeyEvent::Command(Cmd::CloseWindow) => {
+                // Ctrl+Shift+Q / Alt+F4: окно уходит из сцены, фокус — к верхнему
+                // из оставшихся. Раньше команда была забинжена, но не обрабатывалась.
+                let _ = wm.close_focused(scene);
+                typed.clear();
+            }
+            KeyEvent::Command(Cmd::ShowOverview) => {
+                // Super+↑: весь мир в кадре (было забинжено и мертво).
+                cam.fit(scene, screen.0, screen.1, 0.06);
             }
             KeyEvent::Text(ch) => {
                 if typed.chars().count() < 64 {
@@ -372,7 +384,8 @@ fn run_window(mut scene: SceneGraph) {
                 }
                 RawInput::Key { code, down } => {
                     let evs = kb.feed(code, down, false);
-                    if apply_keys(evs, &mut wm, &mut cam, &mut kb, &mut typed, (cx, cy)) {
+                    let screen = (w, h);
+                    if apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (cx, cy), screen) {
                         break;
                     }
                 }
@@ -545,7 +558,8 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
                 }
                 RawInput::Key { code, down } => {
                     let evs = kb.feed(code, down, false);
-                    if apply_keys(evs, &mut wm, &mut cam, &mut kb, &mut typed, (cx, cy)) {
+                    let screen = (seat.width, seat.height);
+                    if apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (cx, cy), screen) {
                         return Ok(());
                     }
                 }
@@ -1588,13 +1602,16 @@ mod keys_tests {
         let mut cam = Camera::default();
         let mut kb = Keyboard::default();
         let mut typed = String::new();
+        let mut scene = super::demo_scene();
         let quit = super::apply_keys(
             vec![KeyEvent::Command(Command::Quit)],
             &mut wm,
+            &mut scene,
             &mut cam,
             &mut kb,
             &mut typed,
             (0, 0),
+            (1280, 720),
         );
         assert!(quit, "Quit обязан завершать цикл");
     }
@@ -1609,16 +1626,19 @@ mod keys_tests {
         let mut kb = Keyboard::default();
         let mut typed = String::new();
 
+        let mut scene = super::demo_scene();
         let quit = super::apply_keys(
             vec![
                 KeyEvent::Command(Command::ZoomIn),
                 KeyEvent::Command(Command::FocusNext),
             ],
             &mut wm,
+            &mut scene,
             &mut cam,
             &mut kb,
             &mut typed,
             (10, 10),
+            (1280, 720),
         );
         assert!(!quit);
         assert!(cam.zoom > zoom0, "ZoomIn должен приблизить: {} -> {}", zoom0, cam.zoom);
@@ -1632,7 +1652,55 @@ mod keys_tests {
         let mut kb = Keyboard::default();
         let mut typed = String::new();
         let evs: Vec<KeyEvent> = (0..200).map(|_| KeyEvent::Text('a')).collect();
-        let _ = super::apply_keys(evs, &mut wm, &mut cam, &mut kb, &mut typed, (0, 0));
+        let mut scene = super::demo_scene();
+        let _ = super::apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (0, 0), (1280, 720));
         assert_eq!(typed.chars().count(), 64, "ввод ограничен 64 символами");
+    }
+
+    /// Раньше Ctrl+Shift+Q / Alt+F4 и Super+↑ были забинжены, но ничего не делали.
+    #[test]
+    fn close_window_really_closes_and_overview_fits_the_world() {
+        let mut wm = Wm::new();
+        let mut scene = super::demo_scene();
+        let ids: Vec<u32> = scene.ids.clone();
+        let target = *ids.last().expect("в демо-сцене есть узлы");
+        wm.z = ids.clone();
+        wm.focused = Some(target);
+
+        let mut cam = Camera::default();
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+
+        let quit = super::apply_keys(
+            vec![KeyEvent::Command(Command::CloseWindow)],
+            &mut wm,
+            &mut scene,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (0, 0),
+            (1280, 720),
+        );
+        assert!(!quit, "закрытие окна не выходит из приложения");
+        assert!(scene.index_of(target).is_none(), "окно {target} осталось в сцене");
+        assert!(!wm.z.contains(&target), "окно {target} осталось в z-порядке");
+
+        // обзор: все оставшиеся узлы влезают в кадр
+        let _ = super::apply_keys(
+            vec![KeyEvent::Command(Command::ShowOverview)],
+            &mut wm,
+            &mut scene,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (0, 0),
+            (1280, 720),
+        );
+        let (x0, y0, x1, y1) = cam.visible_world(1280, 720);
+        for i in 0..scene.ids.len() {
+            let (nx, ny, nw, nh) = nosi_news_core::card_rect(&scene, i);
+            assert!(nx >= x0 && nx + nw <= x1, "узел {i} не влез по X после обзора");
+            assert!(ny >= y0 && ny + nh <= y1, "узел {i} не влез по Y после обзора");
+        }
     }
 }

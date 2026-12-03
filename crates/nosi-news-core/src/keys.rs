@@ -232,8 +232,6 @@ pub enum Command {
     ResetCamera,
     ToggleLayout,
     CloseWindow,
-    Minimize,
-    ToggleFullscreen,
     ShowOverview,
 }
 

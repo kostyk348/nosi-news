@@ -75,6 +75,21 @@ impl Wm {
         Self { z: Vec::new(), focused: None, grab: None, agg: DeltaAgg::new(40), snap_grid: 8 }
     }
 
+    /// Закрыть окно с фокусом: узел уходит из сцены, фокус переходит к верхнему
+    /// из оставшихся. Возвращает id закрытого окна (для журнала/протокола).
+    pub fn close_focused(&mut self, scene: &mut SceneGraph) -> Option<u32> {
+        let id = self.focused.or_else(|| self.z.last().copied())?;
+        self.z.retain(|z| *z != id);
+        self.grab = None;
+        let removed = scene.remove(id);
+        self.focused = self.z.last().copied();
+        if removed {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
     /// Перебор окон без потери окон из обхода.
     ///
     /// `dir = 1` — нижнее окно поднимается наверх (фокус получает оно),
@@ -231,6 +246,32 @@ mod tests {
         s.add(2, 20, 94, "PRESSURE 4.6 BAR");
         s.add(9, 420, 60, "NODE 3 ONLINE");
         s
+    }
+
+    #[test]
+    fn closing_the_focused_window_removes_it_and_moves_focus() {
+        let mut s = scene();
+        let mut wm = Wm::new();
+        wm.z = vec![1, 2, 9];
+        wm.focused = Some(9);
+
+        let closed = wm.close_focused(&mut s);
+        assert_eq!(closed, Some(9), "закрылось окно с фокусом");
+        assert!(s.index_of(9).is_none(), "узла 9 в сцене больше нет");
+        assert_eq!(wm.z, vec![1, 2]);
+        assert_eq!(wm.focused, Some(2), "фокус ушёл к верхнему из оставшихся");
+
+        // закрываем до конца: последнее окно закрывается, фокус обнуляется
+        let mut s2 = scene();
+        let mut wm2 = Wm::new();
+        wm2.z = vec![1];
+        wm2.focused = Some(1);
+        assert_eq!(wm2.close_focused(&mut s2), Some(1));
+        assert_eq!(wm2.focused, None);
+
+        // закрывать нечего — None, без паники
+        let mut s3 = scene();
+        assert_eq!(wm2.close_focused(&mut s3), None);
     }
 
     #[test]

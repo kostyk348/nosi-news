@@ -85,6 +85,34 @@ impl Camera {
         self.offset_y = wy as f64 - (sy as f64) / self.zoom;
     }
 
+    /// Показать весь мир: зум и смещение такие, что все узлы влезают в окно
+    /// с полем `margin` (доля от размера). Пустая сцена — камера по умолчанию.
+    pub fn fit(&mut self, scene: &SceneGraph, w: u32, h: u32, margin: f64) {
+        if scene.ids.is_empty() || w == 0 || h == 0 {
+            *self = Camera::default();
+            return;
+        }
+        let (mut x0, mut y0) = (i64::MAX, i64::MAX);
+        let (mut x1, mut y1) = (i64::MIN, i64::MIN);
+        for i in 0..scene.ids.len() {
+            let (nx, ny, nw, nh) = card_rect(scene, i);
+            x0 = x0.min(nx);
+            y0 = y0.min(ny);
+            x1 = x1.max(nx + nw);
+            y1 = y1.max(ny + nh);
+        }
+        let bw = ((x1 - x0).max(1)) as f64;
+        let bh = ((y1 - y0).max(1)) as f64;
+        let keep = (1.0 - margin.clamp(0.0, 0.9)).max(0.1);
+        let zoom = (w as f64 / bw).min(h as f64 / bh) * keep;
+        self.zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+        // центр мира — в центр экрана
+        let cx = x0 as f64 + bw / 2.0;
+        let cy = y0 as f64 + bh / 2.0;
+        self.offset_x = cx - (w as f64 / 2.0) / self.zoom;
+        self.offset_y = cy - (h as f64 / 2.0) / self.zoom;
+    }
+
     /// Видимый мир-прямоугольник (x0,y0,x1,y1) для текущего окна w×h.
     pub fn visible_world(&self, w: u32, h: u32) -> (i64, i64, i64, i64) {
         let z = self.zoom.max(ZOOM_MIN);
@@ -149,6 +177,50 @@ pub fn hit_test(scene: &SceneGraph, cam: &Camera, sx: i32, sy: i32) -> Option<us
         }
     }
     None
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    fn scene() -> SceneGraph {
+        let mut s = SceneGraph::new();
+        s.add(1, 0, 0, "FAR LEFT");
+        s.add(2, 9000, 4000, "FAR RIGHT");
+        s
+    }
+
+    #[test]
+    fn fit_puts_every_node_into_the_viewport() {
+        let s = scene();
+        let mut cam = Camera::default();
+        cam.fit(&s, 1280, 720, 0.06);
+        let (x0, y0, x1, y1) = cam.visible_world(1280, 720);
+        for i in 0..s.ids.len() {
+            let (nx, ny, nw, nh) = card_rect(&s, i);
+            assert!(nx >= x0 && nx + nw <= x1, "узел {i} не влез по X: {nx}..{}", nx + nw);
+            assert!(ny >= y0 && ny + nh <= y1, "узел {i} не влез по Y: {ny}..{}", ny + nh);
+        }
+    }
+
+    #[test]
+    fn fit_on_an_empty_scene_falls_back_to_the_default_camera() {
+        let s = SceneGraph::new();
+        let mut cam = Camera::new(500.0, 500.0, 3.0);
+        cam.fit(&s, 1280, 720, 0.06);
+        let def = Camera::default();
+        assert_eq!(cam.zoom, def.zoom);
+        assert_eq!((cam.offset_x, cam.offset_y), (def.offset_x, def.offset_y));
+    }
+
+    #[test]
+    fn fit_keeps_zoom_inside_the_allowed_range() {
+        let mut s = SceneGraph::new();
+        s.add(1, 0, 0, "A");
+        let mut cam = Camera::default();
+        cam.fit(&s, 1280, 720, 0.06);
+        assert!((ZOOM_MIN..=ZOOM_MAX).contains(&cam.zoom), "зум вне диапазона: {}", cam.zoom);
+    }
 }
 
 #[cfg(test)]
