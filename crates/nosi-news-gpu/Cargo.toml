@@ -1,0 +1,16 @@
+[package]
+name = "nosi-news-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "EGL-путь NeWS: контекст, текстура плоскости, чтение обратно (feature `egl`)"
+
+[dependencies]
+nosi-news-render = { path = "../nosi-news-render" }
+khronos-egl = { version = "6", features = ["dynamic"] }
+libloading = "0.8"
+
+[features]
+default = []
+# Включает EGL-бэкенд. По умолчанию выключен: сборка без видеодрайвера остаётся рабочей.
+egl = []

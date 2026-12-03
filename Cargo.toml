@@ -9,6 +9,7 @@ members = [
     "crates/nosi-news-wayland",
     "crates/nosi-news-capture",
     "crates/nosi-shell",
+    "crates/nosi-news-gpu",
     "crates/nosi-news",
 ]
 
