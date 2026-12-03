@@ -15,6 +15,7 @@ use serde::Deserialize;
 use nosi_news_render::typeface::{self, TextStyle};
 use nosi_news_render::Frame;
 
+pub mod lock;
 pub mod notifications;
 pub mod sound;
 

@@ -107,6 +107,18 @@ fn main() {
                 push_scene(&addr);
                 return;
             }
+            "--a11y-dump" => {
+                a11y_dump();
+                return;
+            }
+            "--lock-demo" => {
+                lock_demo();
+                return;
+            }
+            "--planes-demo" => {
+                planes_demo();
+                return;
+            }
             "--view-demo" => {
                 view_demo();
                 return;
@@ -1295,4 +1307,72 @@ fn shared_window_frame() -> (u16, u16, Vec<u8>) {
     typeface::draw_in(0, &mut f, 12, 100, "FLOW 12.4 M3H", &TextStyle::mono(11.0, [0xa1, 0xa3, 0x9a]));
     typeface::draw_in(0, &mut f, 12, 140, "READ-ONLY SHARE", &TextStyle::mono(9.0, [0xbb, 0x71, 0x25]));
     (w as u16, h as u16, f.to_png())
+}
+
+
+/// `--a11y-dump`: семантическое дерево сцены в JSON (база для моста AT-SPI).
+fn a11y_dump() {
+    use nosi_news_core::a11y;
+    let scene = demo_scene();
+    let cam = Camera::new(0.0, 0.0, 1.0);
+    let nodes = a11y::tree(&scene, &cam, 1280, 800, Some(2), &|_| false);
+    println!("{}", a11y::to_json(&nodes));
+}
+
+/// `--lock-demo`: оверлей блокировки поверх стола.
+fn lock_demo() {
+    use nosi_shell::lock::{draw_lock, Lock};
+    let scene = demo_scene();
+    let cam = Camera::new(0.0, 0.0, 1.0);
+    let wm = Wm::new();
+    let mut f = Frame::new(1280, 800);
+    let order = wm.render_order(&scene);
+    let _ = render_scene_ordered(&mut f, &scene, &cam, &order, None);
+    let mut lock = Lock::new();
+    lock.set_pin("2468");
+    for d in "24".chars() {
+        lock.press_digit(d);
+    }
+    draw_lock(&mut f, &lock);
+    nosi_news_render::draw_status_bar(&mut f, "LOCK: PIN, 3 ПОПЫТКИ, FAIL-CLOSED · logind-мост впереди");
+    let out = std::path::PathBuf::from("docs/lock.png");
+    f.save_png(&out).expect("lock png");
+    println!("блокировка → {}", out.display());
+}
+
+/// `--planes-demo`: сцена + «видео»-плоскость и оверлей — проверка модели плоскостей.
+fn planes_demo() {
+    use nosi_news_render::plane::{composite, Plane};
+    let scene = demo_scene();
+    let cam = Camera::new(0.0, 0.0, 1.0);
+    let wm = Wm::new();
+    let mut f = Frame::new(1280, 800);
+    let order = wm.render_order(&scene);
+    let _ = render_scene_ordered(&mut f, &scene, &cam, &order, None);
+
+    // «видео»: градиентная плоскость, масштабируется из 64×36 в 480×270
+    let (sw, sh) = (64u32, 36u32);
+    let mut video = Vec::with_capacity((sw * sh * 4) as usize);
+    for y in 0..sh {
+        for x in 0..sw {
+            let r = (x * 255 / sw) as u8;
+            let g = (y * 255 / sh) as u8;
+            video.extend_from_slice(&[r, g, 0x40, 255]);
+        }
+    }
+    let video = Plane::new(sw, sh, video).at(60, 520, 480, 270).z(10).with_alpha(230);
+    // полупрозрачный оверлей поверх
+    let mut badge = Vec::with_capacity(64 * 64 * 4);
+    for _ in 0..(64 * 64) {
+        badge.extend_from_slice(&[0xbb, 0x71, 0x25, 255]);
+    }
+    let badge = Plane::new(64, 64, badge).at(560, 560, 160, 160).z(20).with_alpha(140);
+    let n = composite(&mut f, &[video, badge]);
+    nosi_news_render::draw_status_bar(
+        &mut f,
+        &format!("PLANES: {n} · МОДЕЛЬ ПЛОСКОСТЕЙ (буфер/масштаб/альфа/z) · EGL/DRM — ДАЛЬШЕ"),
+    );
+    let out = std::path::PathBuf::from("docs/planes.png");
+    f.save_png(&out).expect("planes png");
+    println!("плоскости: {n} → {}", out.display());
 }

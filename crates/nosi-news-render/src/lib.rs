@@ -14,6 +14,7 @@ use nosi_news_core::{card_rect, Camera, Lod};
 
 /// Цвета интерфейса (тёмная тема N-OSI).
 pub mod icon;
+pub mod plane;
 pub mod portal;
 pub mod specimen;
 pub mod typeface;
