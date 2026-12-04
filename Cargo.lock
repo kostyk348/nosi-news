@@ -833,6 +833,7 @@ dependencies = [
  "nosi-news-render",
  "nosi-news-wayland",
  "nosi-shell",
+ "zbus",
 ]
 
 [[package]]

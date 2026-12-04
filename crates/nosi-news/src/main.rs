@@ -191,6 +191,15 @@ fn input_demo() {
 }
 
 fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.iter().any(|a| a == "--help" || a == "-h") {
+        help();
+        return;
+    }
+    if argv.iter().any(|a| a == "--version" || a == "-V") {
+        println!("nosi-news {} (N-OSI NeWS)", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let mut out = std::path::PathBuf::from("news-desktop.png");
     let mut zoom = 1.0f64;
     let mut pan = (0.0f64, 0.0f64);
@@ -274,6 +283,14 @@ fn main() {
                 a11y_serve();
                 return;
             }
+            "--doctor" => {
+                doctor();
+                return;
+            }
+            "--demo" => {
+                demo_all();
+                return;
+            }
             "--hdr-demo" => {
                 hdr_demo();
                 return;
@@ -346,7 +363,9 @@ fn main() {
                 return;
             }
             other => {
-                eprintln!("неизвестный аргумент {other}");
+                eprintln!("неизвестный аргумент: {other}
+");
+                help();
                 std::process::exit(2);
             }
         }
@@ -1860,4 +1879,149 @@ mod keys_tests {
         assert_eq!(scene.y[i], y0, "окно поехало не туда");
         assert_eq!(scene.x[i] % step, x0 % step, "сдвиг обязан сохранять сетку");
     }
+}
+
+/// `--help`: что умеет бинарь и как это запускать.
+fn help() {
+    println!(
+        "nosi-news {} — десктоп-сервер N-OSI NeWS
+
+Обычное использование:
+  nosi-news.exe --window                 живое окно (перетаскивание, зум, фокус)
+  nosi-news.exe --demo                   все демо-кадры в ./demo/
+  nosi-news.exe --doctor                 проверить окружение и готовность
+
+Кадры (PNG):
+  --out <файл>            кадр сцены (по умолчанию news-desktop.png)
+  --zoom <x> --pan <x y>  камера
+  --hero                  витринный кадр → docs/hero.png
+  --shell-demo            панель с уведомлениями
+  --duo                   два выхода и камера на каждый
+  --lock-demo             экран блокировки
+  --planes-demo           плоскости (GPU-модель)
+  --hdr-demo              HDR/VRR: PQ, тонмаппинг, частоты
+
+Сеть и приложения:
+  --serve-scene <addr>    отдавать сцену по UDP
+  --view <addr>           смотреть чужую сцену
+  --push-scene <addr>     отдать сцену и окно
+  --capture-demo <имя>    захватить окно ОС в Portal-узел (Windows)
+  --session               Wayland-сессия + Xwayland (Linux, feature session)
+  --seat                  DRM/KMS на TTY (Linux, нужен root)
+
+Диагностика:
+  --a11y-dump             дерево доступности в JSON
+  --a11y-serve            дерево на шине D-Bus (feature a11y)
+  --gpu-probe             EGL: контекст и round-trip текстуры (feature egl)
+  --probe                 замер отсечения на 1000 узлах
+  --version, --help
+",
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+/// `--doctor`: что есть в системе и какие режимы заработают.
+fn doctor() {
+    println!("nosi-news {} · окружение", env!("CARGO_PKG_VERSION"));
+    println!("  ос: {} {}", std::env::consts::OS, std::env::consts::ARCH);
+
+    #[cfg(feature = "egl")]
+    match nosi_news_gpu::Gpu::new() {
+        Ok(g) => println!("  ✓ EGL: {}", g.renderer()),
+        Err(e) => println!("  ! EGL: {e} (кадры и сеть работают без него)"),
+    }
+    #[cfg(not(feature = "egl"))]
+    println!("  — EGL: не собрано (feature `egl`)");
+
+    #[cfg(feature = "a11y")]
+    match zbus_probe() {
+        Ok(name) => println!("  ✓ D-Bus: сессионная шина {name}"),
+        Err(e) => println!("  ! D-Bus: {e} (дерево доступности недоступно)"),
+    }
+    #[cfg(not(feature = "a11y"))]
+    println!("  — D-Bus: не собрано (feature `a11y`)");
+
+    #[cfg(target_os = "linux")]
+    {
+        let drm = std::path::Path::new("/dev/dri").read_dir().map(|d| d.count()).unwrap_or(0);
+        if drm > 0 {
+            println!("  ✓ DRM: /dev/dri ({drm} узла) — можно пробовать --seat");
+        } else {
+            println!("  ! DRM: /dev/dri пуст — --seat недоступен");
+        }
+        match std::env::var("WAYLAND_DISPLAY") {
+            Ok(v) => println!("  ✓ Wayland: WAYLAND_DISPLAY={v} (можно вести клиентов)"),
+            Err(_) => println!("  — Wayland: WAYLAND_DISPLAY не задан (мы можем быть сервером сами)"),
+        }
+        let xway = which("Xwayland");
+        match xway {
+            Some(p) => println!("  ✓ Xwayland: {p}"),
+            None => println!("  ! Xwayland не найден — X11-приложения внутрь не попадут"),
+        }
+    }
+
+    println!("  ✓ шрифты: вшиты в бинарь (OFL)");
+    println!("
+готовность:");
+    println!("  кадры/демо/сеть: можно");
+    #[cfg(feature = "window")]
+    println!("  живое окно: можно (--window)");
+    #[cfg(target_os = "linux")]
+    println!("  Wayland-сессия: {}", if which("Xwayland").is_some() { "можно (--session)" } else { "без Xwayland — только Wayland-клиенты" });
+    println!("  подсказка: nosi-news --demo — посмотреть всё сразу");
+}
+
+#[cfg(feature = "a11y")]
+fn zbus_probe() -> Result<String, String> {
+    let c = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
+    Ok(c.unique_name().map(|n| n.to_string()).unwrap_or_default())
+}
+
+#[cfg(target_os = "linux")]
+fn which(bin: &str) -> Option<String> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths).find_map(|d| {
+            let p = d.join(bin);
+            if p.is_file() {
+                Some(p.display().to_string())
+            } else {
+                None
+            }
+        })
+    })
+}
+
+/// `--demo`: все кадры за один запуск — чтобы «скачал и увидел».
+fn demo_all() {
+    let dir = std::path::PathBuf::from("demo");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut made: Vec<&str> = Vec::new();
+
+    hero_frame();
+    shell_demo(None);
+    duo_demo();
+    lock_demo();
+    planes_demo();
+    hdr_demo();
+
+    // каждая демо-функция пишет в docs/ — переносим в demo/ под понятными именами
+    let pairs = [
+        ("docs/hero.png", "demo/1-desktop.png", "стол"),
+        ("docs/shell.png", "demo/2-shell.png", "панель и уведомления"),
+        ("docs/multimonitor.png", "demo/3-two-screens.png", "два экрана"),
+        ("docs/lock.png", "demo/4-lock.png", "блокировка"),
+        ("docs/planes.png", "demo/5-planes.png", "плоскости"),
+        ("docs/hdr-vrr.png", "demo/6-hdr-vrr.png", "HDR/VRR"),
+    ];
+    for (src, dst, label) in pairs {
+        if std::fs::copy(src, dst).is_ok() {
+            made.push(label);
+        }
+    }
+    println!("демо: {} кадров в {}", made.len(), dir.display());
+    for m in &made {
+        println!("  · {m}");
+    }
+    let _ = std::fs::copy("docs/hdr-vrr.png", "demo/6-hdr-vrr.png");
+    println!("подсказка: --window — живое окно, --doctor — проверка окружения");
 }
