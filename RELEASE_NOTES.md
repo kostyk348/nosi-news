@@ -1,4 +1,12 @@
-# N-OSI NeWS v0.7.0 — юзабельность: демо, диагностика, лаунчер
+# N-OSI NeWS v0.7.1 — «двойной клик и работает»
+
+## Для человека без техники
+
+- Двойной клик по `nosi-news.exe` без аргументов → сразу открывается живое окно
+  (раньше молча писал PNG и закрывался).
+- `run.cmd` — меню из четырёх пунктов простыми словами: посмотреть картинки,
+  поработать в окне, проверить компьютер, справка.
+- Все подсказки внутри панели и меню объясняют, что делает каждый пункт.
 
 ## Новое
 
@@ -13,11 +21,11 @@
 
 ## Проверено
 
-- Скачанный `nosi-news-v0.7.0-win64.zip`: `--version`, `--doctor`, `--demo`,
+- Скачанный `nosi-news-v0.7.1-win64.zip`: `--version`, `--doctor`, `--demo`,
   `--help` — все отвечают, кадры появляются в `demo/`.
 - 97 тестов, CI (test ubuntu/windows, xwayland, session, atspi, egl) — success.
 
 ## Артефакты
 
-`nosi-news-v0.7.0-win64.zip` (exe, run.cmd, QUICKSTART.txt, README),
-`nosi-news-v0.7.0-linux-x86_64.tar.gz` (+ run.sh, docs/), `SHA256SUMS.txt`.
+`nosi-news-v0.7.1-win64.zip` (exe, run.cmd, QUICKSTART.txt, README),
+`nosi-news-v0.7.1-linux-x86_64.tar.gz` (+ run.sh, docs/), `SHA256SUMS.txt`.

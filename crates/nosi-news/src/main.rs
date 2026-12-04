@@ -200,6 +200,20 @@ fn main() {
         println!("nosi-news {} (N-OSI NeWS)", env!("CARGO_PKG_VERSION"));
         return;
     }
+    // Двойной клик по exe: без аргументов открываем живое окно, а не молчим.
+    if argv.is_empty() {
+        #[cfg(feature = "window")]
+        {
+            println!("Открываю живое окно N-OSI NeWS… (Esc — выход, колесо — зум)");
+            run_window(demo_scene());
+            return;
+        }
+        #[cfg(not(feature = "window"))]
+        {
+            println!("Это сборка без окна. Запусти: nosi-news --demo");
+            return;
+        }
+    }
     let mut out = std::path::PathBuf::from("news-desktop.png");
     let mut zoom = 1.0f64;
     let mut pan = (0.0f64, 0.0f64);
@@ -1906,6 +1920,8 @@ fn help() {
   --view <addr>           смотреть чужую сцену
   --push-scene <addr>     отдать сцену и окно
   --capture-demo <имя>    захватить окно ОС в Portal-узел (Windows)
+  --input-demo            цепочка ввода: протокол → Portal → WM (TCP-кадры)
+  --shell-check [файл]    проверить shell.ron и показать, что в нём
   --session               Wayland-сессия + Xwayland (Linux, feature session)
   --seat                  DRM/KMS на TTY (Linux, нужен root)
 

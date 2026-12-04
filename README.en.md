@@ -17,6 +17,8 @@ One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · 
 
 [Site](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
 
+Current version — **v0.7.1** · [all releases](https://github.com/kostyk348/nosi-news/releases).
+
 </div>
 
 ![hero](docs/hero.png)

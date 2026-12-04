@@ -1,3 +1,6 @@
 /target
 **/*.png.tmp
 news-desktop.png
+
+# демо-кадры генерируются, не в репозитории
+demo/

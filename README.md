@@ -18,6 +18,8 @@
 
 [Сайт](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
 
+Текущая версия — **v0.7.1** · [все релизы](https://github.com/kostyk348/nosi-news/releases).
+
 </div>
 
 ![hero](docs/hero.png)
