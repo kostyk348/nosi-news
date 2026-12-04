@@ -104,7 +104,20 @@
 
 Проверка после скачивания: `nosi-news --version` → `nosi-news 0.6.1 (N-OSI NeWS)`.
 
-## Быстрый старт
+## Скачать и запустить
+
+1. Взять `nosi-news-vX.Y.Z-win64.zip` (или `linux-x86_64.tar.gz`) из релизов.
+2. Распаковать в любую папку, запустить `run.cmd` (Linux — `./run.sh`).
+3. Меню: демо-кадры, живое окно, проверка окружения.
+
+```text
+nosi-news.exe --demo      → demo/1-desktop.png … 6-hdr-vrr.png
+nosi-news.exe --window    → живое окно: перетаскивание, зум, фокус
+nosi-news.exe --doctor    → EGL, D-Bus, Wayland, DRM: что доступно здесь
+nosi-news.exe --help      → все режимы
+```
+
+## Сборка из исходников
 
 ```bash
 cargo test                                               # 65 тестов, headless
