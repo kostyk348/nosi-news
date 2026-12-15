@@ -9,7 +9,6 @@
 //! * headless/CI — `NullSeat` (кадры просто отбрасываются, ввод — из скрипта).
 
 use crate::map::RawInput;
-use crate::SeatMode;
 
 /// Платформенный бэкенд дисплея и ввода.
 pub trait SeatBackend {

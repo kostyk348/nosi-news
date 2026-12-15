@@ -158,7 +158,7 @@ pub fn snap_to_grid(x: i64, y: i64, grid: i64) -> (i64, i64) {
 pub fn card_rect(scene: &SceneGraph, idx: usize) -> (i64, i64, i64, i64) {
     let label = &scene.texts[idx];
     let w = ((label.chars().count() as i64) * 6 + 18).max(64);
-    (scene.x[idx] as i64, scene.y[idx] as i64, w, 22)
+    (scene.x[idx], scene.y[idx], w, 22)
 }
 
 /// Индексы узлов, пересекающих вьюпорт (frustum culling), O(N).

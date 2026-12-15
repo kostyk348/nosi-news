@@ -44,6 +44,30 @@ jobs:
             docs/shell.png
             docs/view-remote.png
 
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: system deps (сборочные скрипты wayland/xkbcommon)
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: clippy — ноль предупреждений (allowlist: намеренные)
+        run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::too_many_arguments -A clippy::chunks_exact_to_as_chunks
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: RustSec — уязвимости зависимостей блокируют PR
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
+
   xwayland-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -110,7 +110,7 @@ impl Portals {
         let rgba = match info.color_type {
             png::ColorType::Rgba => buf[..info.buffer_size()].to_vec(),
             png::ColorType::Rgb => buf[..info.buffer_size()]
-                .chunks_exact(3)
+                .as_chunks::<3>().0.iter()
                 .flat_map(|p| [p[0], p[1], p[2], 0xff])
                 .collect(),
             png::ColorType::Grayscale => buf[..info.buffer_size()]
@@ -118,7 +118,7 @@ impl Portals {
                 .flat_map(|&g| [g, g, g, 0xff])
                 .collect(),
             png::ColorType::GrayscaleAlpha => buf[..info.buffer_size()]
-                .chunks_exact(2)
+                .as_chunks::<2>().0.iter()
                 .flat_map(|p| [p[0], p[0], p[0], p[1]])
                 .collect(),
             png::ColorType::Indexed => return Err(PortalErr::BadData),
@@ -303,8 +303,8 @@ mod tests {
         // в кадре нет других источников цвета PANEL_DARK
         let plate = f
             .rgba
-            .chunks_exact(4)
-            .filter(|p| &p[..3] == PANEL_DARK)
+            .as_chunks::<4>().0.iter()
+            .filter(|p| p[..3] == PANEL_DARK)
             .count();
         assert!(plate > 40, "нет плиты заголовка над окном: {plate} пикселей");
     }

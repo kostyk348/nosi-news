@@ -245,7 +245,7 @@ mod tests {
         draw(&mut f, 2, 4, "N-OSI // NEWS", &TextStyle::display(20.0, [255; 3]));
         let changed = f
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .zip(before.chunks_exact(4))
             .filter(|(a, b)| a != b)
             .count();

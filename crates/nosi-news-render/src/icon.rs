@@ -105,7 +105,7 @@ mod tests {
 
         let mut visible = 0;
         let mut brightest = 0.0f32;
-        for pixel in f.rgba.chunks_exact(4) {
+        for pixel in f.rgba.as_chunks::<4>().0 {
             let rgb = [pixel[0], pixel[1], pixel[2]];
             if rgb == bar {
                 continue;
@@ -139,7 +139,7 @@ mod tests {
         }
         let distinct = |frame: &Frame| -> usize {
             let mut seen = std::collections::HashSet::new();
-            for pixel in frame.rgba.chunks_exact(4) {
+            for pixel in frame.rgba.as_chunks::<4>().0 {
                 if pixel[3] == 0 {
                     continue;
                 }
@@ -162,7 +162,7 @@ mod tests {
         draw(&mut f, 4, 4, 24);
         let changed = f
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .zip(before.chunks_exact(4))
             .filter(|(a, b)| a != b)
             .count();

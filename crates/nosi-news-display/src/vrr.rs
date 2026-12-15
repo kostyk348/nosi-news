@@ -155,13 +155,9 @@ mod tests {
         let mut p = Pacer::new(1_000_000, 60.0);
         let mut now = 1_000_000u64;
         for _ in 0..10_000 {
-            let (deadline, due) = p.next(now);
+            let (deadline, _due) = p.next(now);
             assert!(deadline >= now, "дедлайн в прошлом");
-            if due {
-                now = deadline;
-            } else {
-                now = deadline;
-            }
+            now = deadline;
         }
         let expected = 1_000_000 + 10_000 * p.interval_ns();
         assert_eq!(now, expected, "фаза ровно по номиналу, без накопления");

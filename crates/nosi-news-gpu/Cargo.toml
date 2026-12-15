@@ -7,10 +7,9 @@ description = "EGL-путь NeWS: контекст, текстура плоск�
 
 [dependencies]
 nosi-news-render = { path = "../nosi-news-render" }
-khronos-egl = { version = "6", features = ["dynamic"] }
-libloading = "0.8"
+khronos-egl = { version = "6", features = ["dynamic"], optional = true }
 
 [features]
 default = []
 # Включает EGL-бэкенд. По умолчанию выключен: сборка без видеодрайвера остаётся рабочей.
-egl = []
+egl = ["dep:khronos-egl"]

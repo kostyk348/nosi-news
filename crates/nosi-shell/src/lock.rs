@@ -209,7 +209,7 @@ mod tests {
         let corner = &f.rgba[dark..dark + 3];
         assert!(corner.iter().all(|&c| c < 40), "фон затемнён: {corner:?}");
         // есть акцентная линия сверху
-        let top = &f.rgba[(1 * 320 + 10) * 4..(1 * 320 + 10) * 4 + 3];
+        let top = &f.rgba[(320 + 10) * 4..(320 + 10) * 4 + 3];
         assert_eq!(top, &[0xbb, 0x71, 0x25]);
     }
 }

@@ -369,6 +369,12 @@ impl SceneServer {
     }
 }
 
+impl Default for SceneServer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
