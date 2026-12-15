@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: deps for wayland build
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
@@ -47,7 +47,7 @@ jobs:
     needs: linux
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: build
         run: cargo build --release -p nosi-news --features window,a11y,egl
