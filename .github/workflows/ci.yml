@@ -34,7 +34,7 @@ jobs:
         run: |
           cargo run -q -p nosi-news -- --shell-check
           cargo run -q -p nosi-news -- --shell-demo
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: news-frames-${{ matrix.os }}
           path: |
@@ -106,7 +106,7 @@ jobs:
             cat xwayland.log
             exit 1
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: xwayland-window
@@ -134,7 +134,7 @@ jobs:
           grep -q "session: Xwayland pid" session.log
           grep -qE "порталов [1-9]" session.log || { echo "в сессии нет окон"; exit 1; }
           grep -qE "кадров [1-9]" session.log || { echo "кадры не рендерились"; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: session-frame
