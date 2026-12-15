@@ -234,6 +234,10 @@ pub enum Command {
     ShowOverview,
     /// Сдвинуть окно с фокусом на шаг сетки (Super+Shift+стрелки).
     MoveWindow(i8, i8),
+    /// Запустить N-ю команду лаунчера из shell.ron (Super+1..9).
+    Launch(usize),
+    /// Заблокировать экран (Super+L; PIN задаётся заранее через NOSI_NEWS_PIN).
+    LockScreen,
 }
 
 /// Реестр сочетаний. По умолчанию — как ждут люди (как в i3/GNOME).
@@ -266,6 +270,12 @@ impl Bindings {
         b.bind(m(true, false, false, true), Key::Right, Command::MoveWindow(1, 0));
         b.bind(m(true, false, false, true), Key::Up, Command::MoveWindow(0, -1));
         b.bind(m(true, false, false, true), Key::Down, Command::MoveWindow(0, 1));
+        // лаунчер: Super+1..9 — запуск N-й команды из shell.ron (evdev-коды 2..10)
+        for (i, code) in (2..=10).enumerate() {
+            b.bind(m(false, false, false, true), Key::Char(code), Command::Launch(i));
+        }
+        // экранная блокировка: Super+L (evdev KEY_L = 38)
+        b.bind(m(false, false, false, true), Key::Char(38), Command::LockScreen);
         b
     }
 

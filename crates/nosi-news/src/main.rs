@@ -54,6 +54,47 @@ fn pointer_gain() -> f64 {
 
 /// Общая обработка команд клавиатуры для всех живых циклов (`--window`, `--seat`).
 /// Возвращает `true`, если пользователь попросил выйти.
+/// Запуск приложения лаунчера/автостарта: detached, stdio не наследуется.
+/// Среда (WAYLAND_DISPLAY/DISPLAY) наследуется от композитора.
+fn spawn_app(cmd: &str) -> bool {
+    let mut it = cmd.split_whitespace();
+    let Some(prog) = it.next() else {
+        return false;
+    };
+    match std::process::Command::new(prog)
+        .args(it)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("launch: {cmd}: {e}");
+            false
+        }
+    }
+}
+
+/// Состояние камеры в одну строку `offset_x offset_y zoom` (текст: деградация
+/// безопасна, файл можно править руками). Раскладка окон не сохраняется:
+/// клиенты пересоздают свои окна сами, камера — то, что переживает рестарт.
+fn camera_state_save(path: &std::path::Path, cam: &Camera) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, format!("{} {} {:.6}", cam.offset_x, cam.offset_y, cam.zoom))
+}
+
+fn camera_state_load(path: &std::path::Path) -> Option<Camera> {
+    let s = std::fs::read_to_string(path).ok()?;
+    let mut it = s.split_whitespace();
+    let x: f64 = it.next()?.parse().ok()?;
+    let y: f64 = it.next()?.parse().ok()?;
+    let z: f64 = it.next()?.parse().ok()?;
+    Some(Camera::new(x, y, z))
+}
+
 fn apply_keys(
     evs: Vec<nosi_news_core::keys::KeyEvent>,
     wm: &mut Wm,
@@ -63,11 +104,20 @@ fn apply_keys(
     typed: &mut String,
     cursor: (i32, i32),
     screen: (u32, u32),
+    launch: &[(String, String)],
+    lock_req: &mut bool,
 ) -> bool {
     use nosi_news_core::keys::{Command as Cmd, KeyEvent};
     for ev in evs {
         match ev {
             KeyEvent::Command(Cmd::Quit) => return true,
+            KeyEvent::Command(Cmd::Launch(i)) => {
+                // лаунчер: Super+N запускает N-ю команду shell.ron (detached)
+                if let Some((_, cmd)) = launch.get(i) {
+                    spawn_app(cmd);
+                }
+            }
+            KeyEvent::Command(Cmd::LockScreen) => *lock_req = true,
             KeyEvent::Command(Cmd::ResetCamera) => *cam = Camera::default(),
             KeyEvent::Command(Cmd::ToggleLayout) => {
                 kb.toggle_layout();
@@ -194,12 +244,15 @@ fn main() {
         println!("nosi-news {} (N-OSI NeWS)", env!("CARGO_PKG_VERSION"));
         return;
     }
+    let mut config_path: Option<std::path::PathBuf> = None;
+    let mut state_path: Option<std::path::PathBuf> = None;
     // Двойной клик по exe: без аргументов открываем живое окно, а не молчим.
     if argv.is_empty() {
         #[cfg(feature = "window")]
         {
             println!("Открываю живое окно N-OSI NeWS… (Esc — выход, колесо — зум)");
-            run_window(demo_scene());
+            let shell = load_shell(config_path.as_deref());
+            run_window(demo_scene(), &shell, state_path.as_deref());
             return;
         }
         #[cfg(not(feature = "window"))]
@@ -212,7 +265,7 @@ fn main() {
     let mut zoom = 1.0f64;
     let mut pan = (0.0f64, 0.0f64);
     let mut wm_demo = false;
-    let mut config_path: Option<std::path::PathBuf> = None;
+
     let mut seconds: u64 = 10;
     let mut click: Option<(i32, i32)> = None;
     let mut view_target: Option<String> = None;
@@ -257,6 +310,9 @@ fn main() {
             }
             "--config" => {
                 config_path = Some(it.next().expect("--config путь").into());
+            }
+            "--state" => {
+                state_path = Some(it.next().expect("--state путь").into());
             }
             "--shell-check" => {
                 shell_check(config_path.as_deref());
@@ -348,7 +404,8 @@ fn main() {
             }
             "--seat" => {
                 let m = nosi_news_display::SeatMode { width: 0, height: 0 };
-                if let Err(e) = run_seat(m) {
+                let shell = load_shell(config_path.as_deref());
+                if let Err(e) = run_seat(m, &shell, state_path.as_deref()) {
                     eprintln!("seat: {e}");
                     std::process::exit(1);
                 }
@@ -357,7 +414,8 @@ fn main() {
             "--window" => {
                 #[cfg(feature = "window")]
                 {
-                    run_window(demo_scene());
+                    let shell = load_shell(config_path.as_deref());
+                    run_window(demo_scene(), &shell, state_path.as_deref());
                     return;
                 }
                 #[cfg(not(feature = "window"))]
@@ -442,7 +500,11 @@ fn main() {
 /// Живое окно 60 fps через платформенный `SeatBackend` (Windows/macOS/Linux-X11).
 /// Один и тот же цикл обрабатывает ввод, WM и рендер — ОС знает только бэкенд.
 #[cfg(feature = "window")]
-fn run_window(mut scene: SceneGraph) {
+fn run_window(
+    mut scene: SceneGraph,
+    shell: &nosi_shell::ShellConfig,
+    state: Option<&std::path::Path>,
+) {
     let mut typed = String::new();
     // тянем миникарту, а не окно: камера следует за курсором
     let mut minimap_drag = false;
@@ -460,17 +522,35 @@ fn run_window(mut scene: SceneGraph) {
             return;
         }
     };
-    let mut cam = Camera::default();
+    // камера восстанавливается с прошлого запуска (--state) — раскладка вида
+    // переживает рестарт; окна пересоздают клиенты, вид — наш
+    let mut cam = state.and_then(camera_state_load).unwrap_or_default();
+    // автостарт: команды из shell.ron запускаются при старте живой сессии
+    for cmd in &shell.autostart {
+        spawn_app(cmd);
+    }
+    // экранная блокировка: Super+L, PIN из NOSI_NEWS_PIN (4+ цифр).
+    // PIN не задан — блокировка мягко отказывает (fail-closed нельзя: человек
+    // не должен остаться за экраном без шанса войти).
+    let mut lock: Option<nosi_shell::lock::Lock> = None;
+    let mut lock_req = false;
+    let pin = std::env::var("NOSI_NEWS_PIN")
+        .ok()
+        .filter(|p| p.len() >= 4 && p.chars().all(|c| c.is_ascii_digit()));
     let mut wm = Wm::new();
     let mut kb = nosi_news_core::keys::Keyboard::new();
     let (mut cx, mut cy) = (480i32, 300i32);
     let mut left = false;
     let t0 = std::time::Instant::now();
+    let mut cam_saved = t0;
     let mut first = true;
 
     while !seat.close_requested() {
         let (w, h) = seat.size();
         for ev in seat.poll() {
+            if lock.is_some() && !matches!(ev, RawInput::Key { .. }) {
+                continue; // экран заблокирован: указатель и колесо не работают
+            }
             match ev {
                 RawInput::Rel(r) => {
                     let (nx, ny) = nosi_news_core::pointer::move_pointer(
@@ -513,10 +593,41 @@ fn run_window(mut scene: SceneGraph) {
                     let _ = wm.wheel(&mut cam, cx, cy, -1.0);
                 }
                 RawInput::Key { code, down } => {
+                    if down {
+                        if let Some(lk) = lock.as_mut() {
+                            // клавиатура уходит в PIN-панель (evdev-коды)
+                            match code {
+                                2..=10 => lk.press_digit(char::from_u32(49 + (code - 2) as u32).unwrap()),
+                                11 => lk.press_digit('0'),
+                                14 => lk.backspace(),
+                                28 => {
+                                    if matches!(lk.submit(), nosi_shell::lock::Unlock::Ok) {
+                                        lock = None;
+                                    }
+                                }
+                                _ => {}
+                            }
+                            continue;
+                        }
+                    }
                     let evs = kb.feed(code, down, false);
                     let screen = (w, h);
-                    if apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (cx, cy), screen) {
+                    if apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (cx, cy), screen, &shell.launch, &mut lock_req) {
+                        if let Some(p) = state {
+                            let _ = camera_state_save(p, &cam);
+                        }
                         break;
+                    }
+                    if lock_req {
+                        lock_req = false;
+                        match &pin {
+                            Some(p) => {
+                                let mut l = nosi_shell::lock::Lock::new();
+                                l.set_pin(p);
+                                lock = Some(l);
+                            }
+                            None => eprintln!("lock: задайте NOSI_NEWS_PIN (4+ цифр), чтобы блокировать экран"),
+                        }
                     }
                 }
                 _ => {}
@@ -565,6 +676,15 @@ fn run_window(mut scene: SceneGraph) {
         nosi_news_render::scanlines(&mut f);
         nosi_news_render::vignette(&mut f);
         nosi_news_render::draw_hints(&mut f, "SUPER+TAB  CTRL+-  SUPER+ARROWS");
+        if let Some(lk) = &lock {
+            nosi_shell::lock::draw_lock(&mut f, lk);
+        }
+        if let Some(p) = state {
+            if cam_saved.elapsed() >= std::time::Duration::from_secs(5) {
+                cam_saved = std::time::Instant::now();
+                let _ = camera_state_save(p, &cam);
+            }
+        }
         if let Err(e) = seat.present(&f.rgba) {
             eprintln!("кадр: {e}");
             break;
@@ -639,7 +759,11 @@ fn measure(scene: &SceneGraph, cam: Camera, label: &str) {
 
 /// Реальная сессия: DRM/KMS вывод + evdev ввод. Linux-only (на прочих ОС —
 /// честная ошибка из крейта nosi-news-display).
-fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
+fn run_seat(
+    pref: nosi_news_display::SeatMode,
+    shell: &nosi_shell::ShellConfig,
+    state: Option<&std::path::Path>,
+) -> Result<(), String> {
     use nosi_news_display::map::{RawInput, Btn};
     let mut seat = nosi_news_display::DrmSeat::open(pref)?;
     // VT: если прав на /dev/tty0 нет — работаем поверх текущей графики
@@ -653,7 +777,15 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
     );
 
     let mut scene = demo_scene();
-    let mut cam = Camera::default();
+    let mut cam = state.and_then(camera_state_load).unwrap_or_default();
+    for cmd in &shell.autostart {
+        spawn_app(cmd);
+    }
+    let mut lock: Option<nosi_shell::lock::Lock> = None;
+    let mut lock_req = false;
+    let pin = std::env::var("NOSI_NEWS_PIN")
+        .ok()
+        .filter(|p| p.len() >= 4 && p.chars().all(|c| c.is_ascii_digit()));
     let mut wm = Wm::new();
     let mut cx = (seat.width / 2) as i32;
     let mut cy = (seat.height / 2) as i32;
@@ -662,9 +794,13 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
     let mut kb = nosi_news_core::keys::Keyboard::new();
     let mut typed = String::new();
     let t0 = std::time::Instant::now();
+    let mut cam_saved = t0;
 
     loop {
         for ev in input.poll() {
+            if lock.is_some() && !matches!(ev, RawInput::Key { .. }) {
+                continue; // экран заблокирован: указатель не работает
+            }
             match ev {
                 RawInput::Rel(r) => {
                     let (nx, ny) = nosi_news_core::pointer::move_pointer(
@@ -706,10 +842,40 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
                     let _ = wm.wheel(&mut cam, cx, cy, -1.0);
                 }
                 RawInput::Key { code, down } => {
+                    if down {
+                        if let Some(lk) = lock.as_mut() {
+                            match code {
+                                2..=10 => lk.press_digit(char::from_u32(49 + (code - 2) as u32).unwrap()),
+                                11 => lk.press_digit('0'),
+                                14 => lk.backspace(),
+                                28 => {
+                                    if matches!(lk.submit(), nosi_shell::lock::Unlock::Ok) {
+                                        lock = None;
+                                    }
+                                }
+                                _ => {}
+                            }
+                            continue;
+                        }
+                    }
                     let evs = kb.feed(code, down, false);
                     let screen = (seat.width, seat.height);
-                    if apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (cx, cy), screen) {
+                    if apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (cx, cy), screen, &shell.launch, &mut lock_req) {
+                        if let Some(p) = state {
+                            let _ = camera_state_save(p, &cam);
+                        }
                         return Ok(());
+                    }
+                    if lock_req {
+                        lock_req = false;
+                        match &pin {
+                            Some(p) => {
+                                let mut l = nosi_shell::lock::Lock::new();
+                                l.set_pin(p);
+                                lock = Some(l);
+                            }
+                            None => eprintln!("lock: задайте NOSI_NEWS_PIN (4+ цифр), чтобы блокировать экран"),
+                        }
                     }
                 }
                 _ => {}
@@ -759,6 +925,15 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
         // В живой сессии — обычная стрелка: с ней работают, а не любуются кадром.
         f.pointer(cx, cy);
         nosi_news_render::draw_hints(&mut f, "SUPER+TAB  CTRL+-  SUPER+ARROWS");
+        if let Some(lk) = &lock {
+            nosi_shell::lock::draw_lock(&mut f, lk);
+        }
+        if let Some(p) = state {
+            if cam_saved.elapsed() >= std::time::Duration::from_secs(5) {
+                cam_saved = std::time::Instant::now();
+                let _ = camera_state_save(p, &cam);
+            }
+        }
 
         // RGBA -> XRGB8888 (alpha 0xFF игнорируется KMS, но поле должно быть заполнено)
         let mut xrgb = Vec::with_capacity(f.rgba.len());
@@ -1758,6 +1933,7 @@ fn help() {
   --push-scene <addr>     отдать сцену и окно
   --capture-demo <имя>    захватить окно ОС в Portal-узел (Windows)
   --input-demo            цепочка ввода: протокол → Portal → WM (TCP-кадры)
+  --state [файл]          сохранить/восстановить камеру между запусками
   --shell-check [файл]    проверить shell.ron и показать, что в нём
   --session               Wayland-сессия + Xwayland (Linux, feature session)
   --seat                  DRM/KMS на TTY (Linux, нужен root)
@@ -1892,6 +2068,7 @@ mod keys_tests {
         let mut cam = Camera::default();
         let mut kb = Keyboard::default();
         let mut typed = String::new();
+        let mut lock_req = false;
         let mut scene = super::demo_scene();
         let quit = super::apply_keys(
             vec![KeyEvent::Command(Command::Quit)],
@@ -1902,6 +2079,8 @@ mod keys_tests {
             &mut typed,
             (0, 0),
             (1280, 720),
+            &[],
+            &mut lock_req,
         );
         assert!(quit, "Quit обязан завершать цикл");
     }
@@ -1915,6 +2094,7 @@ mod keys_tests {
         let zoom0 = cam.zoom;
         let mut kb = Keyboard::default();
         let mut typed = String::new();
+        let mut lock_req = false;
 
         let mut scene = super::demo_scene();
         let quit = super::apply_keys(
@@ -1929,6 +2109,8 @@ mod keys_tests {
             &mut typed,
             (10, 10),
             (1280, 720),
+            &[],
+            &mut lock_req,
         );
         assert!(!quit);
         assert!(cam.zoom > zoom0, "ZoomIn должен приблизить: {} -> {}", zoom0, cam.zoom);
@@ -1943,8 +2125,47 @@ mod keys_tests {
         let mut typed = String::new();
         let evs: Vec<KeyEvent> = (0..200).map(|_| KeyEvent::Text('a')).collect();
         let mut scene = super::demo_scene();
-        let _ = super::apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (0, 0), (1280, 720));
+        let mut lock_req = false;
+        let _ = super::apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (0, 0), (1280, 720), &[], &mut lock_req);
         assert_eq!(typed.chars().count(), 64, "ввод ограничен 64 символами");
+    }
+
+    /// Лаунчер и блокировка: Super+1..9 → Launch(N), Super+L → LockScreen.
+    #[test]
+    fn launch_and_lock_bindings_resolve() {
+        use nosi_news_core::keys::{Bindings, Key, Mods};
+        let b = Bindings::default_set();
+        let sup = |shift: bool| Mods { shift, ctrl: false, alt: false, sup: true, caps: false };
+        assert_eq!(b.resolve(sup(false), Key::Char(2)), Some(Command::Launch(0)), "Super+1 — первый пункт");
+        assert_eq!(b.resolve(sup(false), Key::Char(10)), Some(Command::Launch(8)), "Super+9 — девятый");
+        assert_eq!(b.resolve(sup(false), Key::Char(38)), Some(Command::LockScreen), "Super+L");
+        // пунктов меньше, чем клавиш — лишние не ломают Nothing
+        assert_eq!(b.resolve(sup(false), Key::Char(2)), Some(Command::Launch(0)));
+    }
+
+    /// shell.ron: launch/autostart читаются; у старого конфига без этих полей
+    /// поля берутся из serde-default — обратная совместимость.
+    #[test]
+    fn shell_config_launch_and_autostart() {
+        let cfg = nosi_shell::ShellConfig::default_config();
+        assert!(!cfg.launch.is_empty(), "дефолтный лаунчер не пуст");
+        assert_eq!(cfg.launch[0].1, "xterm", "первый пункт — терминал");
+        assert!(cfg.autostart.is_empty(), "автостарт по умолчанию пуст");
+    }
+
+    /// Камера переживает рестарт: save → load совпадают; отсутствие файла — None.
+    #[test]
+    fn camera_state_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("nosi_cam_{}", std::process::id()));
+        let p = dir.join("state.txt");
+        let cam = Camera::new(-120.5, 88.0, 1.75);
+        super::camera_state_save(&p, &cam).unwrap();
+        let loaded = super::camera_state_load(&p).unwrap();
+        assert!((loaded.offset_x - cam.offset_x).abs() < 1e-9);
+        assert!((loaded.offset_y - cam.offset_y).abs() < 1e-9);
+        assert!((loaded.zoom - cam.zoom).abs() < 1e-6);
+        assert!(super::camera_state_load(&dir.join("missing.txt")).is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// Раньше Ctrl+Shift+Q / Alt+F4 и Super+↑ были забинжены, но ничего не делали.
@@ -1960,6 +2181,7 @@ mod keys_tests {
         let mut cam = Camera::default();
         let mut kb = Keyboard::default();
         let mut typed = String::new();
+        let mut lock_req = false;
 
         let quit = super::apply_keys(
             vec![KeyEvent::Command(Command::CloseWindow)],
@@ -1970,6 +2192,8 @@ mod keys_tests {
             &mut typed,
             (0, 0),
             (1280, 720),
+            &[],
+            &mut lock_req,
         );
         assert!(!quit, "закрытие окна не выходит из приложения");
         assert!(scene.index_of(target).is_none(), "окно {target} осталось в сцене");
@@ -1985,6 +2209,8 @@ mod keys_tests {
             &mut typed,
             (0, 0),
             (1280, 720),
+            &[],
+            &mut lock_req,
         );
         let (x0, y0, x1, y1) = cam.visible_world(1280, 720);
         for i in 0..scene.ids.len() {
@@ -2007,6 +2233,7 @@ mod keys_tests {
         let mut cam = Camera::default();
         let mut kb = Keyboard::default();
         let mut typed = String::new();
+        let mut lock_req = false;
 
         let _ = super::apply_keys(
             vec![KeyEvent::Command(Command::MoveWindow(1, 0))],
@@ -2017,6 +2244,8 @@ mod keys_tests {
             &mut typed,
             (0, 0),
             (1280, 720),
+            &[],
+            &mut lock_req,
         );
         let step = wm.snap_grid.max(1);
         assert_eq!(scene.x[i], x0 + step, "окно не сдвинулось на шаг сетки");

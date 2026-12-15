@@ -71,7 +71,7 @@
 | | |
 |---|---|
 | Клавиатура | физические коды, модификаторы, CapsLock, раскладки **EN/RU**, автоповтор |
-| Биндинги | `Super+Esc` — выход, `Alt+Tab` / `Shift+Alt+Tab` — перебор всех окон, `Ctrl+Shift+Q` и `Alt+F4` — закрыть окно с фокусом, `Super+↑` — обзор всего мира, `Super+↓` — камера по умолчанию, `Super+←/→` — перебор, `Super+Shift+стрелки` — сдвинуть окно с фокусом на шаг сетки без мыши, `Ctrl+=`/`Ctrl+-` — зум, `Alt+Space` — раскладка |
+| Биндинги | `Super+Esc` — выход, `Alt+Tab` / `Shift+Alt+Tab` — перебор всех окон, `Ctrl+Shift+Q` и `Alt+F4` — закрыть окно с фокусом, `Super+↑` — обзор всего мира, `Super+↓` — камера по умолчанию, `Super+←/→` — перебор, `Super+Shift+стрелки` — сдвинуть окно с фокусом на шаг сетки без мыши, `Ctrl+=`/`Ctrl+-` — зум, `Alt+Space` — раскладка, `Super+1..9` — лаунчер из `shell.ron` (пункт по номеру), `Super+L` — экранная блокировка (PIN через `NOSI_NEWS_PIN`, 4+ цифр) |
 | Клиентам | `wl_seat`: XKB-keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
 | Буфер | `wl_data_device_manager`: selection и DnD — e2e A→B |
 
