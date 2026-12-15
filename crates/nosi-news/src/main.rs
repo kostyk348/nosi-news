@@ -730,6 +730,7 @@ fn session_host_open(wayland: bool) -> Option<nosi_news_wayland::Host> {
             return None;
         }
     };
+    println!("session: WAYLAND_DISPLAY={}", sock.display());
     std::env::set_var("WAYLAND_DISPLAY", sock.display().to_string());
     std::env::set_var("DISPLAY", ":0");
     let mut child = std::process::Command::new("Xwayland")
