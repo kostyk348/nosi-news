@@ -822,6 +822,7 @@ version = "0.1.0"
 name = "nosi-news"
 version = "0.7.1"
 dependencies = [
+ "libc",
  "minifb",
  "nosi-l5-surface",
  "nosi-news-a11y",

@@ -794,6 +794,73 @@ fn session_flush_sizes(
     }
 }
 
+#[cfg(all(target_os = "linux", feature = "session"))]
+static SESSION_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(all(target_os = "linux", feature = "session"))]
+extern "C" fn session_on_signal(_sig: libc::c_int) {
+    SESSION_QUIT.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn session_install_signals() {
+    unsafe {
+        libc::signal(2, session_on_signal as usize); // SIGINT
+        libc::signal(15, session_on_signal as usize); // SIGTERM
+    }
+}
+
+/// Headless-сессия: DRM недоступен (CI, виртуалки) — Wayland+Xwayland работают,
+/// контрольные кадры рендерятся в session-frame.png, выход по сигналу.
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn run_session_headless() -> Result<(), String> {
+    session_install_signals();
+    let mut host = session_host_open(true);
+    if host.is_none() {
+        return Err("wayland-хост недоступен".into());
+    }
+    let mut frames = 0usize;
+    let mut last_frame = std::time::Instant::now() - std::time::Duration::from_secs(10);
+    while !SESSION_QUIT.load(std::sync::atomic::Ordering::SeqCst) {
+        session_pump(&mut host);
+        // раз в 2 с — контрольный кадр: доказательство, что сцена не пустая
+        if last_frame.elapsed() >= std::time::Duration::from_secs(2) {
+            last_frame = std::time::Instant::now();
+            let hst = host.as_ref().unwrap();
+            let mut f = Frame::new(1280, 720);
+            draw_desktop_chrome(
+                &mut f,
+                &Hud {
+                    title: "NOSI NEWS SESSION",
+                    node: "NODE 3475F98BD59FCFC",
+                    peers: hst.state.surface_count(),
+                    channel: "WAYLAND",
+                    status: "HEADLESS",
+                },
+            );
+            let scene = &hst.state.scene;
+            let order: Vec<usize> = (0..scene.ids.len()).collect();
+            let cam = Camera::new(0.0, 0.0, 1.0);
+            let _ = render_scene_ordered(&mut f, scene, &cam, &order, None);
+            for node in hst.state.portals.node_ids() {
+                let _ = nosi_news_render::portal::draw_portal(&mut f, scene, &cam, &hst.state.portals, node);
+            }
+            let out = std::path::PathBuf::from("session-frame.png");
+            if f.save_png(&out).is_ok() {
+                frames += 1;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    let hst = host.as_ref().unwrap();
+    println!(
+        "session: кадров {frames}, поверхностей {}, порталов {}",
+        hst.state.surface_count(),
+        hst.state.portals.len()
+    );
+    Ok(())
+}
+
 // Не-Linux: null-объекты, чтобы run_seat компилировался без Wayland.
 #[cfg(not(all(target_os = "linux", feature = "session")))]
 fn session_pump(_: &mut Option<()>) {}
@@ -878,7 +945,19 @@ fn run_seat(
     wayland: bool,
 ) -> Result<(), String> {
     use nosi_news_display::map::{RawInput, Btn};
-    let mut seat = nosi_news_display::DrmSeat::open(pref)?;
+    let mut seat = match nosi_news_display::DrmSeat::open(pref) {
+        Ok(s) => s,
+        // DRM нет (CI, виртуалка, контейнер) — сессия продолжается headless:
+        // Wayland-сокет и Xwayland работают, кадры уходят в PNG для проверки
+        Err(e) => {
+            #[cfg(all(target_os = "linux", feature = "session"))]
+            if wayland {
+                eprintln!("session: DRM недоступен ({e}) — headless-сессия");
+                return run_session_headless();
+            }
+            return Err(e);
+        }
+    };
     // VT: если прав на /dev/tty0 нет — работаем поверх текущей графики
     let vt = seat.grab_vt().map(|_| ()).map_err(|e| eprintln!("VT не захвачен: {e}"));
     let _ = vt;
@@ -917,6 +996,7 @@ fn run_seat(
     let t0 = std::time::Instant::now();
     let mut cam_saved = t0;
     let mut last_sizes: std::collections::HashMap<u32, (u16, u16)> = Default::default();
+    let mut quit = false;
 
     loop {
         // Wayland-сессия: принять новых клиентов и разобрать их события
@@ -997,7 +1077,7 @@ fn run_seat(
                         if let Some(p) = state {
                             let _ = camera_state_save(p, &cam);
                         }
-                        return Ok(());
+                        quit = true;
                     }
                     if lock_req {
                         lock_req = false;
@@ -1013,6 +1093,9 @@ fn run_seat(
                 }
                 _ => {}
             }
+        }
+        if quit {
+            break;
         }
         if minimap_drag {
             if let Some(g) = nosi_news_render::minimap_geometry(&*sc, &cam, seat.width, seat.height) {
@@ -1084,6 +1167,16 @@ fn run_seat(
         seat.present(&xrgb)?;
         std::thread::sleep(std::time::Duration::from_millis(16));
     }
+    println!("seat закрыт: {} кадров показано", t0.elapsed().as_secs());
+    #[cfg(all(target_os = "linux", feature = "session"))]
+    if let Some(h) = host {
+        println!(
+            "session: поверхностей {}, порталов {}",
+            h.state.surface_count(),
+            h.state.portals.len()
+        );
+    }
+    Ok(())
 }
 
 /// Пиксельная поверхность «чужого приложения»: так выглядит буфер, который

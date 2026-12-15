@@ -11,6 +11,8 @@ Changelog; версии — SemVer. Подробные заметки к рел�
   постоянный цикл (без 20-секундного демо-лимита), выход в гритер по `Super+Esc`.
   `assets/wayland-sessions/nosinews.desktop` ставится в `/usr/share/wayland-sessions/`
   — «N-OSI NeWS» появляется в GDM/LightDM/SDDM (README «Сессия при входе»).
+  Если DRM недоступен (CI, виртуалки) — headless-сессия: Wayland+Xwayland работают,
+  контрольные кадры в session-frame.png; SIGINT/SIGTERM завершают сессию graceful.
   Автостарт и лаунчер наследуют WAYLAND_DISPLAY/DISPLAY — xterm открывается окном
   композитора.
 - **Resize/maximize окон**: протокол дельт получил `FIELD_SIZE` (10 байт,
