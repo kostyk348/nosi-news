@@ -71,7 +71,7 @@
 | | |
 |---|---|
 | Клавиатура | физические коды, модификаторы, CapsLock, раскладки **EN/RU**, автоповтор |
-| Биндинги | `Super+Esc` — выход, `Alt+Tab` / `Shift+Alt+Tab` — перебор всех окон, `Ctrl+Shift+Q` и `Alt+F4` — закрыть окно с фокусом, `Super+↑` — обзор всего мира, `Super+↓` — камера по умолчанию, `Super+←/→` — перебор, `Super+Shift+стрелки` — сдвинуть окно с фокусом на шаг сетки без мыши, `Ctrl+=`/`Ctrl+-` — зум, `Alt+Space` — раскладка, `Super+1..9` — лаунчер из `shell.ron` (пункт по номеру), `Super+L` — экранная блокировка (PIN через `NOSI_NEWS_PIN`, 4+ цифр) |
+| Биндинги | `Super+Esc` — выход, `Alt+Tab` / `Shift+Alt+Tab` — перебор всех окон, `Ctrl+Shift+Q` и `Alt+F4` — закрыть окно с фокусом, `Super+↑` — обзор всего мира, `Super+↓` — камера по умолчанию, `Super+←/→` — перебор, `Super+Shift+стрелки` — сдвинуть окно с фокусом на шаг сетки без мыши, `Ctrl+=`/`Ctrl+-` — зум, `Alt+Space` — раскладка, `Super+1..9` — лаунчер из `shell.ron` (пункт по номеру), `Super+L` — экранная блокировка (PIN через `NOSI_NEWS_PIN`, 4+ цифр), `Super+M` — максимизация окна, `Super+Ctrl+стрелки` — размер окна (край тянется мышью) |
 | Клиентам | `wl_seat`: XKB-keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
 | Буфер | `wl_data_device_manager`: selection и DnD — e2e A→B |
 
@@ -126,6 +126,21 @@ cargo test                                               # 65 тестов, head
 cargo run -p nosi-news -- --hero                         # витринный кадр → docs/hero.png
 cargo run -p nosi-news -- --shell-demo                   # панель + уведомления
 cargo run -p nosi-news -- --shell-check                  # проверить shell.ron
+
+### Сессия при входе (GDM/LightDM/SDDM)
+
+```bash
+cargo build --release -p nosi-news --features session
+sudo install -Dm755 target/release/nosi-news /usr/local/bin/nosi-news
+sudo install -Dm644 assets/wayland-sessions/nosinews.desktop /usr/share/wayland-sessions/nosinews.desktop
+```
+
+После перелогина выберите «N-OSI NeWS» в списке сессий экрана входа. Композитор
+возьмёт DRM/KMS на своём VT, поднимет Wayland-сокет в `XDG_RUNTIME_DIR` и
+Xwayland (DISPLAY=:0) — X11-приложения (xterm из лаунчера) работают. Внутри:
+`Super+1..9` — лаунчер, `Super+M` — максимизация, `Super+Ctrl+стрелки` — размер
+окна (край окна тянется мышью), `Super+L` — блокировка (PIN из `NOSI_NEWS_PIN`),
+`Super+Esc` — выход из сессии в гритер. Вид (`--state`) переживает рестарт.
 cargo run -p nosi-news -- --duo                          # два экрана, камера на каждый
 cargo run -p nosi-news -- --a11y-dump                    # дерево доступности в JSON
 cargo run -p nosi-news --features a11y -- --a11y-serve    # дерево на шине D-Bus (AT-SPI)

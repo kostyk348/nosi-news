@@ -70,7 +70,7 @@ Current version — **v0.7.1** · [all releases](https://github.com/kostyk348/no
 | | |
 |---|---|
 | Keyboard | physical codes, modifiers, CapsLock, **EN/RU** layouts, auto-repeat; the same command path drives `--window` and `--seat` |
-| Bindings | `Super+Esc` — quit, `Alt+Tab` / `Shift+Alt+Tab` — cycle every window, `Ctrl+Shift+Q` and `Alt+F4` — close the focused window, `Super+↑` — fit the whole world, `Super+↓` — default camera, `Super+←/→` — cycle, `Super+Shift+arrows` — nudge the focused window by one grid step without a mouse, `Ctrl+=`/`Ctrl+-` — zoom, Alt+Space` — layout, `Super+1..9` — launcher items from `shell.ron`, `Super+L` — screen lock (PIN via `NOSI_NEWS_PIN`) |
+| Bindings | `Super+Esc` — quit, `Alt+Tab` / `Shift+Alt+Tab` — cycle every window, `Ctrl+Shift+Q` and `Alt+F4` — close the focused window, `Super+↑` — fit the whole world, `Super+↓` — default camera, `Super+←/→` — cycle, `Super+Shift+arrows` — nudge the focused window by one grid step without a mouse, `Ctrl+=`/`Ctrl+-` — zoom, Alt+Space` — layout, `Super+1..9` — launcher items from `shell.ron`, `Super+L` — screen lock (PIN via `NOSI_NEWS_PIN`), `Super+M` — maximize window, `Super+Ctrl+arrows` — window resize (drag the edge) |
 | For clients | `wl_seat`: XKB keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
 | Clipboard | `wl_data_device_manager`: selection and DnD, e2e A→B |
 

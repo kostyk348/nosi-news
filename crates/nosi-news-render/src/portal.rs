@@ -170,10 +170,20 @@ pub fn draw_portal(f: &mut Frame, scene: &SceneGraph, cam: &Camera, portals: &Po
     };
     let (wx, wy, ww, _wh) = card_rect(scene, idx);
     let (sx, sy) = cam.world_to_screen(wx, wy);
-    // размер окна задаёт БУФЕР, а не текст узла: пиксель буфера = мировая единица.
-    // Так чужое приложение сохраняет свой размер, а зум камеры его масштабирует.
-    let sw = ((surf.w as f64) * cam.zoom).round().max(1.0) as i32;
-    let sh = ((surf.h as f64) * cam.zoom).round().max(1.0) as i32;
+    // размер окна: переопределение ноды (resize/maximize WM) масштабирует буфер;
+    // без переопределения размер задаёт БУФЕР: пиксель буфера = мировая единица.
+    let (ow, oh) = scene.sizes(idx);
+    let (sw, sh) = if ow > 0 && oh > 0 {
+        (
+            ((ow as f64) * cam.zoom).round().max(1.0) as i32,
+            ((oh as f64) * cam.zoom).round().max(1.0) as i32,
+        )
+    } else {
+        (
+            ((surf.w as f64) * cam.zoom).round().max(1.0) as i32,
+            ((surf.h as f64) * cam.zoom).round().max(1.0) as i32,
+        )
+    };
     let _ = ww;
 
     // Декорации рисует композитор, а не клиент: буфер клиента — это только

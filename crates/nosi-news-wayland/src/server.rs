@@ -109,6 +109,10 @@ pub struct State {
     surface_owner: HashMap<u32, Client>,
     /// Узел → сама поверхность (нужна в enter).
     node_surface: HashMap<u32, WlSurface>,
+    /// Ожидающие configure(w, h) для клиентов: node → размер (максимизация/resize).
+    pending_configures: Vec<(u32, u16, u16)>,
+    /// Клиентские toplevel SetMaximized: ноды, которые композитор должен развернуть.
+    wants_maximize: Vec<u32>,
     /// Источник DnD (start_drag) + его MIME.
     dnd_source: Option<(WlDataSource, Vec<String>)>,
     /// Последняя позиция указателя (для дельт при перетаскивании).
@@ -136,7 +140,14 @@ impl State {
             surface_owner: HashMap::new(),
             node_surface: HashMap::new(),
             dnd_source: None,
+            pending_configures: Vec::new(),
+            wants_maximize: Vec::new(),
         }
+    }
+
+    /// Клиент попросил размер окна (configure → клиент перерисует буфер).
+    pub fn request_configure(&mut self, node: u32, w: u16, h: u16) {
+        self.pending_configures.push((node, w, h));
     }
 
     pub fn surface_count(&self) -> usize {
@@ -306,6 +317,22 @@ impl Dispatch<WlSurface, SurfaceData> for State {
                     // xdg_surface.configure — он завершает последовательность
                     if let Some(tl) = data.toplevel.lock().unwrap().as_ref() {
                         tl.configure(0, 0, Vec::new());
+                    }
+                    if let Some(xdg) = data.xdg.lock().unwrap().as_ref() {
+                        xdg.configure(serial);
+                    }
+                }
+                // композитор просил другой размер: configure с размерами +
+                // новый serial (клиент ack-ает последний и перерисовывается)
+                if let Some(pos) = state
+                    .pending_configures
+                    .iter()
+                    .position(|(n, _, _)| *n == data.node)
+                {
+                    let (_, w, h) = state.pending_configures.remove(pos);
+                    let serial = state.next_serial();
+                    if let Some(tl) = data.toplevel.lock().unwrap().as_ref() {
+                        tl.configure(w as i32, h as i32, Vec::new());
                     }
                     if let Some(xdg) = data.xdg.lock().unwrap().as_ref() {
                         xdg.configure(serial);
@@ -521,8 +548,12 @@ impl Dispatch<XdgToplevel, ToplevelData> for State {
                     state.drag = Some(DragKind::Resize { node: _data.node });
                 }
             }
-            xdg_toplevel::Request::SetMaximized
-            | xdg_toplevel::Request::UnsetMaximized
+            xdg_toplevel::Request::SetMaximized => {
+                // решение о максимизации — за композитором: он развернёт ноду
+                // (wm.maximize_node) и вернёт клиенту configure с размером
+                state.wants_maximize.push(_data.node);
+            }
+            xdg_toplevel::Request::UnsetMaximized
             | xdg_toplevel::Request::SetFullscreen { .. }
             | xdg_toplevel::Request::UnsetFullscreen
             | xdg_toplevel::Request::SetMinimized => {}
@@ -1019,6 +1050,20 @@ impl Host {
     }
 
     /// Принять всех ожидающих клиентов (Xwayland подключается сюда).
+    /// Композитор меняет размер окна клиента: нода сцены + configure клиенту.
+    /// Клиент ack-ает и перерисовывает буфер — на commit портал обновится.
+    pub fn configure_size(&mut self, node: u32, w: u16, h: u16) {
+        if self.state.scene.index_of(node).is_some() {
+            let _ = self.state.scene.set_size(node, w, h);
+        }
+        self.state.request_configure(node, w, h);
+    }
+
+    /// Клиентские toplevel SetMaximized — композитор разбирает в своём цикле.
+    pub fn take_maximize_requests(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.state.wants_maximize)
+    }
+
     pub fn accept_pending(&mut self) -> usize {
         let mut n = 0;
         // while let здесь конфликтует с insert_client(&mut self): заимствование
@@ -1099,15 +1144,29 @@ impl Host {
         let (px, py) = self.state.pointer;
         self.state.pointer = (x, y);
         if let Some(kind) = self.state.drag {
-            let node = match kind {
-                DragKind::Move { node } | DragKind::Resize { node } => node,
-            };
-            if let Some(i) = self.state.scene.index_of(node) {
-                let (nx, ny) = (
-                    self.state.scene.x[i] + (x - px).round() as i64,
-                    self.state.scene.y[i] + (y - py).round() as i64,
-                );
-                let _ = self.state.scene.set_pos(node, nx, ny);
+            match kind {
+                DragKind::Move { node } => {
+                    if let Some(i) = self.state.scene.index_of(node) {
+                        let (nx, ny) = (
+                            self.state.scene.x[i] + (x - px).round() as i64,
+                            self.state.scene.y[i] + (y - py).round() as i64,
+                        );
+                        let _ = self.state.scene.set_pos(node, nx, ny);
+                    }
+                }
+                DragKind::Resize { node } => {
+                    // размер окна тянется за курсором: от текущего размера +
+                    // дельта указателя (мировые единицы), минимум 64×22
+                    if let Some(i) = self.state.scene.index_of(node) {
+                        let (ow, oh) = self.state.scene.sizes(i);
+                        let dw = ((x - px) as i64).max(-(ow as i64 - 64)).min(16_384);
+                        let dh = ((y - py) as i64).max(-(oh as i64 - 22)).min(16_384);
+                        let _ = self
+                            .state
+                            .scene
+                            .set_size(node, (ow as i64 + dw) as u16, (oh as i64 + dh) as u16);
+                    }
+                }
             }
         }
         let time = self.uptime_ms() as u32;

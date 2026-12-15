@@ -25,6 +25,8 @@ pub enum Action {
 enum Grab {
     /// Тянем окно: захват запомнил смещение мировой точки от левого верхнего угла.
     Window { id: u32, dx: i64, dy: i64 },
+    /// Тянем правый/нижний край окна: меняем размер от стартового.
+    Resize { id: u32, start_w: i64, start_h: i64, start_sx: i32, start_sy: i32 },
     /// Тянем пустой холст (панорама камеры).
     Background { last_sx: i32, last_sy: i32 },
 }
@@ -70,11 +72,25 @@ pub struct Wm {
     pub agg: DeltaAgg,
     /// Шаг сетки привязки в мировых пикселях (0/1 — без привязки).
     pub snap_grid: i64,
+    /// Максимизированные окна: id → сохранённый rect (позиция + размер).
+    pub maximized: std::collections::HashMap<u32, (i64, i64, u16, u16)>,
 }
+
+/// Полоса края окна для захвата resize, мировые пиксели.
+const RESIZE_EDGE: i64 = 12;
+/// Минимальный размер окна (мировые пиксели).
+pub const MIN_SIZE: u16 = 64;
 
 impl Wm {
     pub fn new() -> Self {
-        Self { z: Vec::new(), focused: None, grab: None, agg: DeltaAgg::new(40), snap_grid: 8 }
+        Self {
+            z: Vec::new(),
+            focused: None,
+            grab: None,
+            agg: DeltaAgg::new(40),
+            snap_grid: 8,
+            maximized: std::collections::HashMap::new(),
+        }
     }
 
     /// Сдвинуть окно с фокусом на `step` клеток сетки (по умолчанию 1 клетка).
@@ -156,8 +172,23 @@ impl Wm {
             self.raise(id);
             self.focused = Some(id);
             let (wx, wy) = cam.screen_to_world(sx, sy);
-            let (nx, ny, _, _) = card_rect(scene, idx);
-            self.grab = Some(Grab::Window { id, dx: wx - nx, dy: wy - ny });
+            let (nx, ny, nw, nh) = card_rect(scene, idx);
+            // курсор у правого/нижнего края — это resize, не перенос.
+            // Мелкие карточки (авто-размер < 48 по высоте) не дают краёв:
+            // у них весь клик — перенос, иначе drag по маленьким окнам ломается.
+            let near_right = (nx + nw) - wx <= RESIZE_EDGE && nw >= 96 && nh >= 48;
+            let near_bottom = (ny + nh) - wy <= RESIZE_EDGE && nw >= 96 && nh >= 48;
+            if near_right || near_bottom {
+                self.grab = Some(Grab::Resize {
+                    id,
+                    start_w: nw,
+                    start_h: nh,
+                    start_sx: sx,
+                    start_sy: sy,
+                });
+            } else {
+                self.grab = Some(Grab::Window { id, dx: wx - nx, dy: wy - ny });
+            }
         } else {
             self.focused = None;
             self.grab = Some(Grab::Background { last_sx: sx, last_sy: sy });
@@ -192,6 +223,16 @@ impl Wm {
                     }
                 }
             }
+            Some(Grab::Resize { id, start_w, start_h, start_sx, start_sy }) => {
+                // мировой дельта курсора от старта resize (с учётом зума камеры)
+                let dw = ((sx - start_sx) as f64 / cam.zoom).round() as i64;
+                let dh = ((sy - start_sy) as f64 / cam.zoom).round() as i64;
+                let nw = (start_w + dw).clamp(MIN_SIZE as i64, 16_384) as u16;
+                let nh = (start_h + dh).clamp(22, 16_384) as u16;
+                if let Some(d) = scene.set_size(id, nw, nh) {
+                    out.push(Action::SendDelta(d));
+                }
+            }
             Some(Grab::Background { last_sx, last_sy }) => {
                 let (dx, dy) = ((sx - last_sx) as f64, (sy - last_sy) as f64);
                 if dx != 0.0 || dy != 0.0 {
@@ -224,6 +265,68 @@ impl Wm {
         }
         self.grab = None;
         out
+    }
+
+    /// Клавиатурный resize окна с фокусом: grow по шагу сетки.
+    /// Работает и с авто-карточками (размер берётся из card_rect).
+    pub fn resize_focused(&mut self, scene: &mut SceneGraph, dx: i8, dy: i8, step: i64) -> Vec<Action> {
+        let Some(id) = self.focused else { return Vec::new() };
+        let Some(i) = scene.index_of(id) else { return Vec::new() };
+        let (cur_w, cur_h) = {
+            let (ow, oh) = scene.sizes(i);
+            if ow > 0 && oh > 0 {
+                (ow as i64, oh as i64)
+            } else {
+                let (_, _, w, h) = card_rect(scene, i);
+                (w, h)
+            }
+        };
+        let nw = (cur_w + dx as i64 * step).clamp(MIN_SIZE as i64, 16_384) as u16;
+        let nh = (cur_h + dy as i64 * step).clamp(22, 16_384) as u16;
+        // resize снимает максимизацию: у окна снова свой размер
+        self.maximized.remove(&id);
+        let mut out = Vec::new();
+        if let Some(d) = scene.set_size(id, nw, nh) {
+            out.push(Action::SendDelta(d));
+        }
+        out
+    }
+
+    /// Toggle максимизации окна `id`: полный прямоугольник видимого мира ↔ назад.
+    /// Возвращает дельты (позиция + размер). Реплики видят то же самое.
+    pub fn maximize_node(&mut self, scene: &mut SceneGraph, id: u32, cam: &Camera, sw: u32, sh: u32) -> Vec<Action> {
+        let Some(i) = scene.index_of(id) else { return Vec::new() };
+        let mut out = Vec::new();
+        if let Some((ox, oy, ow, oh)) = self.maximized.remove(&id) {
+            // восстановить прежний rect
+            if let Some(d) = scene.set_pos(id, ox, oy) {
+                out.push(Action::SendDelta(d));
+            }
+            if let Some(d) = scene.set_size(id, ow, oh) {
+                out.push(Action::SendDelta(d));
+            }
+        } else {
+            let (x0, y0, wx1, wy1) = cam.visible_world(sw, sh);
+            let ww = (wx1 - x0).clamp(64, 16_384) as u16;
+            let wh = (wy1 - y0).clamp(22, 16_384) as u16;
+            let (nx, ny, _, _) = card_rect(scene, i);
+            self.maximized.insert(id, (nx, ny, scene.w[i], scene.h[i]));
+            if let Some(d) = scene.set_pos(id, x0, y0) {
+                out.push(Action::SendDelta(d));
+            }
+            if let Some(d) = scene.set_size(id, ww, wh) {
+                out.push(Action::SendDelta(d));
+            }
+        }
+        out
+    }
+
+    /// Toggle максимизации окна с фокусом.
+    pub fn maximize_focused(&mut self, scene: &mut SceneGraph, cam: &Camera, sw: u32, sh: u32) -> Vec<Action> {
+        match self.focused {
+            Some(id) => self.maximize_node(scene, id, cam, sw, sh),
+            None => Vec::new(),
+        }
     }
 
     /// Колесо мыши: зум вокруг курсора (камера — локально, сеть не участвует).
@@ -272,6 +375,72 @@ impl Wm {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn keyboard_resize_grows_and_shrinks() {
+        let mut wm = Wm::new();
+        let mut scene = SceneGraph::new();
+        let id = 1;
+        scene.add(id, 0, 0, "W");
+        wm.focused = Some(id);
+        wm.z = vec![id];
+        let d = scene.set_size(id, 400, 300).unwrap();
+        scene.apply_delta(&d).unwrap();
+        let acts = wm.resize_focused(&mut scene, 1, 0, 64);
+        assert_eq!(acts.len(), 1, "resize уходит дельтой");
+        assert_eq!((scene.w[0], scene.h[0]), (464, 300));
+        let d = scene.set_size(id, 70, 40).unwrap();
+        scene.apply_delta(&d).unwrap();
+        let _ = wm.resize_focused(&mut scene, -1, 0, 64);
+        assert_eq!(scene.w[0], 64, "минимальный размер держится");
+    }
+
+    #[test]
+    fn maximize_toggles_to_viewport_and_back() {
+        let mut wm = Wm::new();
+        let mut scene = SceneGraph::new();
+        let id = 1;
+        scene.add(id, 500, 500, "W");
+        let d = scene.set_size(id, 300, 200).unwrap();
+        scene.apply_delta(&d).unwrap();
+        wm.focused = Some(id);
+        wm.z = vec![id];
+        let mut cam = Camera::new(0.0, 0.0, 1.0);
+        let acts = wm.maximize_focused(&mut scene, &cam, 1280, 720);
+        assert_eq!(acts.len(), 2, "позиция + размер");
+        assert_eq!(scene.x[0], 0);
+        assert_eq!((scene.w[0], scene.h[0]), (1280, 720));
+        assert!(wm.maximized.contains_key(&id));
+        let acts = wm.maximize_focused(&mut scene, &cam, 1280, 720);
+        assert_eq!(acts.len(), 2);
+        assert_eq!((scene.x[0], scene.y[0]), (500, 500), "прежний rect вернулся");
+        assert_eq!((scene.w[0], scene.h[0]), (300, 200));
+        assert!(!wm.maximized.contains_key(&id));
+        let _ = &mut cam;
+    }
+
+    #[test]
+    fn edge_drag_resizes_window() {
+        let mut wm = Wm::new();
+        let mut scene = SceneGraph::new();
+        let id = 1;
+        scene.add(id, 100, 100, "ОКНО");
+        // окно с явным размером (как у Wayland-клиента): у него есть края
+        let d = scene.set_size(id, 800, 600).unwrap();
+        scene.apply_delta(&d).unwrap();
+        wm.z = vec![id];
+        let mut cam = Camera::new(0.0, 0.0, 1.0);
+        let (nx, ny, nw, nh) = card_rect(&scene, 0);
+        let (sx, sy) = cam.world_to_screen(nx + nw - 2, ny + nh / 2);
+        wm.pointer_down(&scene, &cam, sx, sy);
+        let acts = wm.pointer_move(&mut scene, &mut cam, sx + 100, sy, 0);
+        assert!(
+            acts.iter().any(|a| matches!(a, Action::SendDelta(_))),
+            "resize уходит дельтой размера"
+        );
+        let (_, _, w2, _) = card_rect(&scene, 0);
+        assert!((w2 - nw - 100).abs() <= 2, "край тащится: {} → {}", nw, w2);
+    }
     use super::*;
     use nosi_l5_surface::SceneGraph;
 

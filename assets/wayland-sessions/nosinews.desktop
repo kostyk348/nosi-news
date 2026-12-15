@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=N-OSI NeWS
+Comment=Сетевой NeWS-десктоп: холст, окна-узлы, Xwayland внутри
+Exec=nosi-news --session
+TryExec=nosi-news
+DesktopNames=NOSI-NeWS
+Keywords=desktop;wayland;nosi;
