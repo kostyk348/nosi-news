@@ -59,6 +59,6 @@ fn main() {
     draw_hints(&mut f, "SUPER+TAB  CTRL+-  SUPER+ARROWS");
 
     f.save_png(&out).expect("png");
-    let lit = f.rgba.chunks_exact(4).filter(|p| p[0] > 60).count();
+    let lit = f.rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 60).count();
     println!("{}: 720×480, ярких пикселей {}, указатель в ({cx},{cy})", out.display(), lit);
 }

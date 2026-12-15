@@ -444,11 +444,13 @@ mod tests {
     #[test]
     fn shell_renders_bar_and_notifications() {
         let cfg = ShellConfig::default_config();
-        let mut st = ShellState::default();
-        st.node = "NODE 3475F98BD59FCFC".into();
-        st.peers = 3;
-        st.medium = "eth".into();
-        st.clock = "04:20".into();
+        let st = ShellState {
+            node: "NODE 3475F98BD59FCFC".into(),
+            peers: 3,
+            medium: "eth".into(),
+            clock: "04:20".into(),
+            ..Default::default()
+        };
         let mut notes = NotificationCenter::new(4);
         notes.push(Notification::new("Сеть", "появился пир 0x1A2B", Level::Info));
         notes.push(Notification::new("Давление", "4.6 бар → 5.2 бар", Level::Warn));
@@ -457,17 +459,19 @@ mod tests {
         let n = render_shell(&mut f, &cfg, &st, &notes, 1_000);
         assert_eq!(n, 2);
         // панель тёмная, текст светлый: в кадре есть оба
-        let has_light = f.rgba.chunks_exact(4).any(|p| p[0] > 150 && p[1] > 150);
-        let has_dark = f.rgba.chunks_exact(4).any(|p| p[0] < 20 && p[2] < 20);
+        let has_light = f.rgba.as_chunks::<4>().0.iter().any(|p| p[0] > 150 && p[1] > 150);
+        let has_dark = f.rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 20 && p[2] < 20);
         assert!(has_light && has_dark);
     }
 
     #[test]
     fn widget_text_is_data_driven() {
-        let mut st = ShellState::default();
-        st.peers = 7;
-        st.medium = "eth".into();
-        st.loss_pct = 2.5;
+        let st = ShellState {
+            peers: 7,
+            medium: "eth".into(),
+            loss_pct: 2.5,
+            ..Default::default()
+        };
         assert_eq!(widget_text(&Widget::Peers, &st), "7 ПИРА");
         assert_eq!(widget_text(&Widget::Medium, &st), "ETH");
         assert_eq!(widget_text(&Widget::Loss, &st), "ПОТЕРИ 2.5%");

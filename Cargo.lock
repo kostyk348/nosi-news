@@ -820,7 +820,7 @@ version = "0.1.0"
 
 [[package]]
 name = "nosi-news"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "minifb",
  "nosi-l5-surface",
@@ -838,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "nosi-news-a11y"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "nosi-news-core",
  "zbus",
@@ -846,21 +846,21 @@ dependencies = [
 
 [[package]]
 name = "nosi-news-capture"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "winapi",
 ]
 
 [[package]]
 name = "nosi-news-core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "nosi-l5-surface",
 ]
 
 [[package]]
 name = "nosi-news-display"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "drm",
  "evdev",
@@ -870,23 +870,22 @@ dependencies = [
 
 [[package]]
 name = "nosi-news-gpu"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "khronos-egl",
- "libloading",
  "nosi-news-render",
 ]
 
 [[package]]
 name = "nosi-news-proto"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "nosi-l5-surface",
 ]
 
 [[package]]
 name = "nosi-news-render"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "fontdue",
  "nosi-l5-surface",
@@ -896,7 +895,7 @@ dependencies = [
 
 [[package]]
 name = "nosi-news-wayland"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "libc",
  "memmap2",
@@ -911,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "nosi-shell"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "nosi-news-render",
  "ron",

@@ -24,10 +24,10 @@ pub const PQ_MAX_NITS: f32 = 10_000.0;
 /// Номинальная белая точка SDR.
 pub const SDR_WHITE_NITS: f32 = 100.0;
 
-const M1: f32 = 0.1593017578125;
+const M1: f32 = 0.159_301_76;
 const M2: f32 = 78.84375;
 const C1: f32 = 0.8359375;
-const C2: f32 = 18.8515625;
+const C2: f32 = 18.851_563;
 const C3: f32 = 18.6875;
 
 /// PQ EOTF: код 0..=1 → линейные ниты.
@@ -181,6 +181,6 @@ mod tests {
         assert!(pq.to_nits(0.6) > 100.0, "код 0.6 PQ ≈ 250 нит");
         let sdr = HdrMeta::sdr();
         assert!((sdr.to_nits(1.0) - 100.0).abs() < 0.01);
-        assert_eq!(pq.to_nits(-1.0).abs() < 1e-6, true);
+        assert!(pq.to_nits(-1.0).abs() < 1e-6);
     }
 }

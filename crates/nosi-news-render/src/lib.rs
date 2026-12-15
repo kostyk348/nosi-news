@@ -161,7 +161,7 @@ impl Frame {
             for (row, bits) in g.iter().enumerate() {
                 for col in 0..5 {
                     if bits & (0x10 >> col) != 0 {
-                        self.put(cx + col as i32, y + row as i32, c);
+                        self.put(cx + col, y + row as i32, c);
                     }
                 }
             }
@@ -198,10 +198,10 @@ impl Frame {
         enc.set_depth(png::BitDepth::Eight);
         let mut writer = enc
             .write_header()
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
         writer
             .write_image_data(&self.rgba)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
         Ok(())
     }
 }
@@ -696,10 +696,7 @@ pub fn assert_png(path: &std::path::Path) {
 fn glyph(ch: char) -> [u8; 7] {
     // Строчные — отдельный набор: терминал обязан показывать `user@nosi:~$`
     // как есть, а не капсом.
-    match ch {
-        'a'..='z' => return glyph_lower(ch),
-        _ => {}
-    }
+    if let 'a'..='z' = ch { return glyph_lower(ch) }
     match ch.to_ascii_uppercase() {
         ' ' => [0, 0, 0, 0, 0, 0, 0],
         'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
@@ -893,8 +890,8 @@ mod tests {
         // …и сетка привязки нарисована
         let grid_px = f
             .rgba
-            .chunks_exact(4)
-            .filter(|p| &p[..3] == [0x2a, 0x31, 0x34])
+            .as_chunks::<4>().0.iter()
+            .filter(|p| p[..3] == [0x2a, 0x31, 0x34])
             .count();
         assert!(grid_px > 20, "сетки нет: {grid_px} точек");
 
@@ -904,8 +901,8 @@ mod tests {
         draw_drag_feedback(&mut g, &scene, &cam, 5, 0);
         let grid_off = g
             .rgba
-            .chunks_exact(4)
-            .filter(|p| &p[..3] == [0x2a, 0x31, 0x34])
+            .as_chunks::<4>().0.iter()
+            .filter(|p| p[..3] == [0x2a, 0x31, 0x34])
             .count();
         assert_eq!(grid_off, 0, "при выключенной сетке её быть не должно");
     }
@@ -920,7 +917,7 @@ mod tests {
         draw_hover(&mut f, &scene, &cam, 9);
         let changed = f
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .zip(before.chunks_exact(4))
             .filter(|(a, b)| a != b)
             .count();
@@ -961,7 +958,7 @@ mod tests {
         draw_hints(&mut f, "SUPER+TAB · CTRL+/- · SUPER+LEFT/RIGHT");
         let band = (f.h as usize - 22) * f.w as usize;
         let lit = f.rgba[band * 4..]
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .filter(|p| p[0] > 60)
             .count();
         assert!(lit > 30, "подсказки не видны: {lit} ярких пикселей");
@@ -1089,7 +1086,7 @@ mod tests {
     fn prompt_renders_in_mixed_case() {
         let mut f = Frame::new(120, 12);
         f.text(0, 0, "user@nosi:~$", [0xff, 0xff, 0xff]);
-        let lit = f.rgba.chunks_exact(4).filter(|p| p[0] > 0).count();
+        let lit = f.rgba.as_chunks::<4>().0.iter().filter(|p| p[0] > 0).count();
         assert!(lit > 30, "приглашение не нарисовалось: {lit} пикселей");
 
         // `u` и `U` дают разные картинки — регистр сохранён

@@ -100,11 +100,10 @@ fn apply_keys(
                 // Super+↑: весь мир в кадре (было забинжено и мертво).
                 cam.fit(scene, screen.0, screen.1, 0.06);
             }
-            KeyEvent::Text(ch) => {
-                if typed.chars().count() < 64 {
+            KeyEvent::Text(ch)
+                if typed.chars().count() < 64 => {
                     typed.push(ch);
                 }
-            }
             _ => {}
         }
     }
@@ -137,14 +136,9 @@ fn input_demo() {
     // 2) сообщения для портала
     let mut msgs: Vec<ServerMsg> = Vec::new();
     for a in &actions {
-        match a {
-            // адресат (node) уже зашит в сцену; сообщение несёт точку мира
-            Action::SendScroll { world_x, world_y, notches, .. } => msgs.push(ServerMsg::Scroll {
-                world_x: *world_x,
-                world_y: *world_y,
-                notches: *notches,
-            }),
-            _ => {}
+        // адресат (node) уже зашит в сцену; сообщение несёт точку мира
+        if let Action::SendScroll { world_x, world_y, notches, .. } = a {
+            msgs.push(ServerMsg::Scroll { world_x: *world_x, world_y: *world_y, notches: *notches });
         }
     }
     msgs.push(ServerMsg::Focus { node });
@@ -594,7 +588,7 @@ fn probe() {
     for gy in 0..25i64 {
         for gx in 0..40i64 {
             scene.add(id, gx * 220 + 20, gy * 140 + 40, "TELEMETRY NODE ONLINE");
-            if id % 7 == 0 {
+            if id.is_multiple_of(7) {
                 scene.binding[(id - 1) as usize] = id;
             }
             id += 1;
@@ -768,7 +762,7 @@ fn run_seat(pref: nosi_news_display::SeatMode) -> Result<(), String> {
 
         // RGBA -> XRGB8888 (alpha 0xFF игнорируется KMS, но поле должно быть заполнено)
         let mut xrgb = Vec::with_capacity(f.rgba.len());
-        for px in f.rgba.chunks_exact(4) {
+        for px in f.rgba.as_chunks::<4>().0 {
             xrgb.extend_from_slice(&[px[2], px[1], px[0], 0xFF]);
         }
         seat.present(&xrgb)?;
@@ -1290,18 +1284,13 @@ fn view_demo() {
     let mut buf = [0u8; 4096];
     let mut msgs = 0usize;
     let mut deltas_applied = 0usize;
-    loop {
-        match view_sock.recv_from(&mut buf) {
-            Ok((n, _)) => match feed::apply(&mut local, &buf[..n]) {
-                Ok(k) => {
-                    msgs += 1;
-                    if buf[0] == feed::TAG_DELTAS {
-                        deltas_applied += k;
-                    }
-                }
-                Err(_) => {}
-            },
-            Err(_) => break, // тишина — хост закончил
+    // тишина — хост закончил
+    while let Ok((n, _)) = view_sock.recv_from(&mut buf) {
+        if let Ok(k) = feed::apply(&mut local, &buf[..n]) {
+            msgs += 1;
+            if buf[0] == feed::TAG_DELTAS {
+                deltas_applied += k;
+            }
         }
     }
 
@@ -1412,32 +1401,26 @@ fn view_remote(host: &str, seconds: u64, click: Option<(i32, i32)>) {
     let mut deltas = 0usize;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds.max(1));
     while std::time::Instant::now() < deadline {
-        match sock.recv_from(&mut buf) {
-            Ok((n, from)) => {
-                let _ = from;
-                if let Some((node, w, h, png)) = feed::parse_window(&buf[..n]) {
-                    // общий кадр окна: кладём пиксели в Portal-узел сцены
-                    if local.ids.iter().all(|&id| id != node) {
-                        local.add(node, 520, 320, &format!("SHARED WINDOW {node}"));
-                    }
-                    if portals.attach_png(&local, node, png).is_ok() {
-                        window_frames += 1;
-                        if window_frames == 1 {
-                            println!("окно {node}: {w}×{h}, кадры приняты");
-                        }
-                    }
-                    continue;
+        if let Ok((n, from)) = sock.recv_from(&mut buf) {
+            let _ = from;
+            if let Some((node, w, h, png)) = feed::parse_window(&buf[..n]) {
+                // общий кадр окна: кладём пиксели в Portal-узел сцены
+                if local.ids.iter().all(|&id| id != node) {
+                    local.add(node, 520, 320, &format!("SHARED WINDOW {node}"));
                 }
-                match feed::apply(&mut local, &buf[..n]) {
-                    Ok(k) => {
-                        if buf[0] == feed::TAG_DELTAS {
-                            deltas += k;
-                        }
+                if portals.attach_png(&local, node, png).is_ok() {
+                    window_frames += 1;
+                    if window_frames == 1 {
+                        println!("окно {node}: {w}×{h}, кадры приняты");
                     }
-                    Err(_) => {}
+                }
+                continue;
+            }
+            if let Ok(k) = feed::apply(&mut local, &buf[..n]) {
+                if buf[0] == feed::TAG_DELTAS {
+                    deltas += k;
                 }
             }
-            Err(_) => {}
         }
     }
 
@@ -1749,152 +1732,6 @@ fn hdr_demo() {
     }
 }
 
-#[cfg(test)]
-mod keys_tests {
-    use nosi_news_core::keys::{Command, Keyboard, KeyEvent};
-    use nosi_news_core::wm::Wm;
-    use nosi_news_core::Camera;
-
-    /// Общий путь клавиатуры: те же команды, что получают `--window` и `--seat`.
-    #[test]
-    fn quit_command_asks_the_loop_to_exit() {
-        let mut wm = Wm::new();
-        let mut cam = Camera::default();
-        let mut kb = Keyboard::default();
-        let mut typed = String::new();
-        let mut scene = super::demo_scene();
-        let quit = super::apply_keys(
-            vec![KeyEvent::Command(Command::Quit)],
-            &mut wm,
-            &mut scene,
-            &mut cam,
-            &mut kb,
-            &mut typed,
-            (0, 0),
-            (1280, 720),
-        );
-        assert!(quit, "Quit обязан завершать цикл");
-    }
-
-    #[test]
-    fn zoom_and_focus_commands_move_the_state() {
-        let mut wm = Wm::new();
-        wm.z = vec![1, 2, 3];
-        wm.focused = Some(3);
-        let mut cam = Camera::default();
-        let zoom0 = cam.zoom;
-        let mut kb = Keyboard::default();
-        let mut typed = String::new();
-
-        let mut scene = super::demo_scene();
-        let quit = super::apply_keys(
-            vec![
-                KeyEvent::Command(Command::ZoomIn),
-                KeyEvent::Command(Command::FocusNext),
-            ],
-            &mut wm,
-            &mut scene,
-            &mut cam,
-            &mut kb,
-            &mut typed,
-            (10, 10),
-            (1280, 720),
-        );
-        assert!(!quit);
-        assert!(cam.zoom > zoom0, "ZoomIn должен приблизить: {} -> {}", zoom0, cam.zoom);
-        assert_eq!(wm.focused, Some(1), "FocusNext поднимает нижнее окно");
-    }
-
-    #[test]
-    fn typed_text_is_collected_but_bounded() {
-        let mut wm = Wm::new();
-        let mut cam = Camera::default();
-        let mut kb = Keyboard::default();
-        let mut typed = String::new();
-        let evs: Vec<KeyEvent> = (0..200).map(|_| KeyEvent::Text('a')).collect();
-        let mut scene = super::demo_scene();
-        let _ = super::apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (0, 0), (1280, 720));
-        assert_eq!(typed.chars().count(), 64, "ввод ограничен 64 символами");
-    }
-
-    /// Раньше Ctrl+Shift+Q / Alt+F4 и Super+↑ были забинжены, но ничего не делали.
-    #[test]
-    fn close_window_really_closes_and_overview_fits_the_world() {
-        let mut wm = Wm::new();
-        let mut scene = super::demo_scene();
-        let ids: Vec<u32> = scene.ids.clone();
-        let target = *ids.last().expect("в демо-сцене есть узлы");
-        wm.z = ids.clone();
-        wm.focused = Some(target);
-
-        let mut cam = Camera::default();
-        let mut kb = Keyboard::default();
-        let mut typed = String::new();
-
-        let quit = super::apply_keys(
-            vec![KeyEvent::Command(Command::CloseWindow)],
-            &mut wm,
-            &mut scene,
-            &mut cam,
-            &mut kb,
-            &mut typed,
-            (0, 0),
-            (1280, 720),
-        );
-        assert!(!quit, "закрытие окна не выходит из приложения");
-        assert!(scene.index_of(target).is_none(), "окно {target} осталось в сцене");
-        assert!(!wm.z.contains(&target), "окно {target} осталось в z-порядке");
-
-        // обзор: все оставшиеся узлы влезают в кадр
-        let _ = super::apply_keys(
-            vec![KeyEvent::Command(Command::ShowOverview)],
-            &mut wm,
-            &mut scene,
-            &mut cam,
-            &mut kb,
-            &mut typed,
-            (0, 0),
-            (1280, 720),
-        );
-        let (x0, y0, x1, y1) = cam.visible_world(1280, 720);
-        for i in 0..scene.ids.len() {
-            let (nx, ny, nw, nh) = nosi_news_core::card_rect(&scene, i);
-            assert!(nx >= x0 && nx + nw <= x1, "узел {i} не влез по X после обзора");
-            assert!(ny >= y0 && ny + nh <= y1, "узел {i} не влез по Y после обзора");
-        }
-    }
-
-    /// Super+Shift+стрелки: окно двигается с клавиатуры и остаётся на сетке.
-    #[test]
-    fn move_window_command_nudges_the_focused_window() {
-        let mut wm = Wm::new();
-        let mut scene = super::demo_scene();
-        let id = scene.ids[0];
-        wm.z = scene.ids.clone();
-        wm.focused = Some(id);
-        let i = scene.index_of(id).unwrap();
-        let (x0, y0) = (scene.x[i], scene.y[i]);
-        let mut cam = Camera::default();
-        let mut kb = Keyboard::default();
-        let mut typed = String::new();
-
-        let _ = super::apply_keys(
-            vec![KeyEvent::Command(Command::MoveWindow(1, 0))],
-            &mut wm,
-            &mut scene,
-            &mut cam,
-            &mut kb,
-            &mut typed,
-            (0, 0),
-            (1280, 720),
-        );
-        let step = wm.snap_grid.max(1);
-        assert_eq!(scene.x[i], x0 + step, "окно не сдвинулось на шаг сетки");
-        assert_eq!(scene.y[i], y0, "окно поехало не туда");
-        assert_eq!(scene.x[i] % step, x0 % step, "сдвиг обязан сохранять сетку");
-    }
-}
-
 /// `--help`: что умеет бинарь и как это запускать.
 fn help() {
     println!(
@@ -2040,4 +1877,150 @@ fn demo_all() {
     }
     let _ = std::fs::copy("docs/hdr-vrr.png", "demo/6-hdr-vrr.png");
     println!("подсказка: --window — живое окно, --doctor — проверка окружения");
+}
+
+#[cfg(test)]
+mod keys_tests {
+    use nosi_news_core::keys::{Command, Keyboard, KeyEvent};
+    use nosi_news_core::wm::Wm;
+    use nosi_news_core::Camera;
+
+    /// Общий путь клавиатуры: те же команды, что получают `--window` и `--seat`.
+    #[test]
+    fn quit_command_asks_the_loop_to_exit() {
+        let mut wm = Wm::new();
+        let mut cam = Camera::default();
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+        let mut scene = super::demo_scene();
+        let quit = super::apply_keys(
+            vec![KeyEvent::Command(Command::Quit)],
+            &mut wm,
+            &mut scene,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (0, 0),
+            (1280, 720),
+        );
+        assert!(quit, "Quit обязан завершать цикл");
+    }
+
+    #[test]
+    fn zoom_and_focus_commands_move_the_state() {
+        let mut wm = Wm::new();
+        wm.z = vec![1, 2, 3];
+        wm.focused = Some(3);
+        let mut cam = Camera::default();
+        let zoom0 = cam.zoom;
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+
+        let mut scene = super::demo_scene();
+        let quit = super::apply_keys(
+            vec![
+                KeyEvent::Command(Command::ZoomIn),
+                KeyEvent::Command(Command::FocusNext),
+            ],
+            &mut wm,
+            &mut scene,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (10, 10),
+            (1280, 720),
+        );
+        assert!(!quit);
+        assert!(cam.zoom > zoom0, "ZoomIn должен приблизить: {} -> {}", zoom0, cam.zoom);
+        assert_eq!(wm.focused, Some(1), "FocusNext поднимает нижнее окно");
+    }
+
+    #[test]
+    fn typed_text_is_collected_but_bounded() {
+        let mut wm = Wm::new();
+        let mut cam = Camera::default();
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+        let evs: Vec<KeyEvent> = (0..200).map(|_| KeyEvent::Text('a')).collect();
+        let mut scene = super::demo_scene();
+        let _ = super::apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (0, 0), (1280, 720));
+        assert_eq!(typed.chars().count(), 64, "ввод ограничен 64 символами");
+    }
+
+    /// Раньше Ctrl+Shift+Q / Alt+F4 и Super+↑ были забинжены, но ничего не делали.
+    #[test]
+    fn close_window_really_closes_and_overview_fits_the_world() {
+        let mut wm = Wm::new();
+        let mut scene = super::demo_scene();
+        let ids: Vec<u32> = scene.ids.clone();
+        let target = *ids.last().expect("в демо-сцене есть узлы");
+        wm.z = ids.clone();
+        wm.focused = Some(target);
+
+        let mut cam = Camera::default();
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+
+        let quit = super::apply_keys(
+            vec![KeyEvent::Command(Command::CloseWindow)],
+            &mut wm,
+            &mut scene,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (0, 0),
+            (1280, 720),
+        );
+        assert!(!quit, "закрытие окна не выходит из приложения");
+        assert!(scene.index_of(target).is_none(), "окно {target} осталось в сцене");
+        assert!(!wm.z.contains(&target), "окно {target} осталось в z-порядке");
+
+        // обзор: все оставшиеся узлы влезают в кадр
+        let _ = super::apply_keys(
+            vec![KeyEvent::Command(Command::ShowOverview)],
+            &mut wm,
+            &mut scene,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (0, 0),
+            (1280, 720),
+        );
+        let (x0, y0, x1, y1) = cam.visible_world(1280, 720);
+        for i in 0..scene.ids.len() {
+            let (nx, ny, nw, nh) = nosi_news_core::card_rect(&scene, i);
+            assert!(nx >= x0 && nx + nw <= x1, "узел {i} не влез по X после обзора");
+            assert!(ny >= y0 && ny + nh <= y1, "узел {i} не влез по Y после обзора");
+        }
+    }
+
+    /// Super+Shift+стрелки: окно двигается с клавиатуры и остаётся на сетке.
+    #[test]
+    fn move_window_command_nudges_the_focused_window() {
+        let mut wm = Wm::new();
+        let mut scene = super::demo_scene();
+        let id = scene.ids[0];
+        wm.z = scene.ids.clone();
+        wm.focused = Some(id);
+        let i = scene.index_of(id).unwrap();
+        let (x0, y0) = (scene.x[i], scene.y[i]);
+        let mut cam = Camera::default();
+        let mut kb = Keyboard::default();
+        let mut typed = String::new();
+
+        let _ = super::apply_keys(
+            vec![KeyEvent::Command(Command::MoveWindow(1, 0))],
+            &mut wm,
+            &mut scene,
+            &mut cam,
+            &mut kb,
+            &mut typed,
+            (0, 0),
+            (1280, 720),
+        );
+        let step = wm.snap_grid.max(1);
+        assert_eq!(scene.x[i], x0 + step, "окно не сдвинулось на шаг сетки");
+        assert_eq!(scene.y[i], y0, "окно поехало не туда");
+        assert_eq!(scene.x[i] % step, x0 % step, "сдвиг обязан сохранять сетку");
+    }
 }

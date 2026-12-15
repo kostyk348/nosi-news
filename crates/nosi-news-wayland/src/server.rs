@@ -516,16 +516,16 @@ impl Dispatch<XdgToplevel, ToplevelData> for State {
                     state.drag = Some(DragKind::Move { node: _data.node });
                 }
             }
-            xdg_toplevel::Request::Resize { seat: _, serial, edges: _, .. } => {
+            xdg_toplevel::Request::Resize { seat: _, serial, edges: _ } => {
                 if serial != 0 {
                     state.drag = Some(DragKind::Resize { node: _data.node });
                 }
             }
-            xdg_toplevel::Request::SetMaximized { .. }
-            | xdg_toplevel::Request::UnsetMaximized { .. }
+            xdg_toplevel::Request::SetMaximized
+            | xdg_toplevel::Request::UnsetMaximized
             | xdg_toplevel::Request::SetFullscreen { .. }
-            | xdg_toplevel::Request::UnsetFullscreen { .. }
-            | xdg_toplevel::Request::SetMinimized { .. } => {}
+            | xdg_toplevel::Request::UnsetFullscreen
+            | xdg_toplevel::Request::SetMinimized => {}
             _ => {}
         }
         let _ = (resource, data_init);
@@ -864,16 +864,15 @@ impl State {
         let mimes = mimes.clone();
         let Some(client) = dev.client() else { return };
         let mimes_for_events = mimes.clone();
-        match client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes, dnd: false }) {
-            Ok(offer) => {
-                // порядок по протоколу: data_offer объявляет объект, затем его mime, затем selection
-                dev.data_offer(&offer);
-                for m in mimes_for_events {
-                    offer.offer(m);
-                }
-                dev.selection(Some(&offer));
+        if let Ok(offer) =
+            client.create_resource::<WlDataOffer, _, Self>(dhandle, DATA_DEVICE_VERSION, DataOfferData { mimes, dnd: false })
+        {
+            // порядок по протоколу: data_offer объявляет объект, затем его mime, затем selection
+            dev.data_offer(&offer);
+            for m in mimes_for_events {
+                offer.offer(m);
             }
-            Err(_) => {}
+            dev.selection(Some(&offer));
         }
     }
 }
@@ -967,7 +966,7 @@ impl Dispatch<WlDataOffer, DataOfferData> for State {
                     return;
                 }
                 // просим владельца записать данные прямо в переданный дескриптор
-                let _ = src.send(mime_type, fd.as_fd());
+                src.send(mime_type, fd.as_fd());
                 if data.dnd {
                     // DnD завершён: уведомляем владельца
                     src.dnd_drop_performed();
@@ -1022,6 +1021,9 @@ impl Host {
     /// Принять всех ожидающих клиентов (Xwayland подключается сюда).
     pub fn accept_pending(&mut self) -> usize {
         let mut n = 0;
+        // while let здесь конфликтует с insert_client(&mut self): заимствование
+        // self.listener живёт всю итерацию. Явно задокументировано для гейта clippy.
+        #[allow(clippy::while_let_loop)]
         loop {
             let Some(listener) = &self.listener else { break };
             match listener.accept() {

@@ -9,6 +9,9 @@
 //! * headless/CI — `NullSeat` (кадры просто отбрасываются, ввод — из скрипта).
 
 use crate::map::RawInput;
+// SeatMode нужен только feature-пути окна (ниже); в headless-сборке не импортируем,
+// чтобы не ловить unused_import в гейте clippy.
+#[cfg(feature = "window")]
 use crate::SeatMode;
 
 /// Платформенный бэкенд дисплея и ввода.

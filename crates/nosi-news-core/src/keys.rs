@@ -130,11 +130,10 @@ impl Mods {
             Key::LCtrl | Key::RCtrl => self.ctrl = down,
             Key::LAlt | Key::RAlt => self.alt = down,
             Key::LSuper | Key::RSuper => self.sup = down,
-            Key::Caps => {
-                if down {
+            Key::Caps
+                if down => {
                     self.caps = !self.caps
                 }
-            }
             _ => {}
         }
     }
