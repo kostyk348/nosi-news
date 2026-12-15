@@ -36,7 +36,7 @@ jobs:
           test -f dist/index.html && test -f dist/style.css && test -f dist/fonts/PTM55FT.ttf
           ls dist dist/img | head -20
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
       - id: deployment
