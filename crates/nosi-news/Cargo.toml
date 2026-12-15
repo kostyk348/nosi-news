@@ -6,6 +6,7 @@ license.workspace = true
 description = "NeWS desktop demo binary: renders the N-OSI infinite canvas to PNG"
 
 [dependencies]
+libc = "0.2"
 nosi-l5-surface = { path = "../nosi-l5-surface" }
 nosi-news-core = { path = "../nosi-news-core" }
 nosi-news-render = { path = "../nosi-news-render" }

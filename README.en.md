@@ -70,7 +70,7 @@ Current version — **v0.7.1** · [all releases](https://github.com/kostyk348/no
 | | |
 |---|---|
 | Keyboard | physical codes, modifiers, CapsLock, **EN/RU** layouts, auto-repeat; the same command path drives `--window` and `--seat` |
-| Bindings | `Super+Esc` — quit, `Alt+Tab` / `Shift+Alt+Tab` — cycle every window, `Ctrl+Shift+Q` and `Alt+F4` — close the focused window, `Super+↑` — fit the whole world, `Super+↓` — default camera, `Super+←/→` — cycle, `Super+Shift+arrows` — nudge the focused window by one grid step without a mouse, `Ctrl+=`/`Ctrl+-` — zoom, Alt+Space` — layout, `Super+1..9` — launcher items from `shell.ron`, `Super+L` — screen lock (PIN via `NOSI_NEWS_PIN`) |
+| Bindings | `Super+Esc` — quit, `Alt+Tab` / `Shift+Alt+Tab` — cycle every window, `Ctrl+Shift+Q` and `Alt+F4` — close the focused window, `Super+↑` — fit the whole world, `Super+↓` — default camera, `Super+←/→` — cycle, `Super+Shift+arrows` — nudge the focused window by one grid step without a mouse, `Ctrl+=`/`Ctrl+-` — zoom, Alt+Space` — layout, `Super+1..9` — launcher items from `shell.ron`, `Super+L` — screen lock (PIN via `NOSI_NEWS_PIN`), `Super+M` — maximize window, `Super+Ctrl+arrows` — window resize (drag the edge) |
 | For clients | `wl_seat`: XKB keymap (xkbcommon), `repeat_info`, `evdev+8`, `wl_pointer` |
 | Clipboard | `wl_data_device_manager`: selection and DnD, e2e A→B |
 
@@ -124,7 +124,7 @@ cargo run -p nosi-news -- --seat                         # DRM/KMS session (docs
 |---|---|
 | `--hero`, `--duo`, `--shell-demo`, `--view-demo` | build a frame or demo and save a PNG |
 | `--window` | live desktop in a window (minifb): pan, zoom, drag |
-| `--session` | Wayland endpoint + Xwayland + scene in one command |
+| `--session` | Full login session: DRM output + Wayland socket + Xwayland; selectable in GDM/LightDM/SDDM via `assets/wayland-sessions/nosinews.desktop` (see RU README «Сессия при входе») |
 | `--serve-scene`, `--view` | serve and receive the world over UDP |
 | `--seat` | real DRM/KMS output (Linux, needs a TTY) |
 | `--input-demo` | show the input chain: a WM action → protocol message → TCP → portal state |

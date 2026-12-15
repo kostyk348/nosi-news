@@ -236,6 +236,10 @@ pub enum Command {
     MoveWindow(i8, i8),
     /// Запустить N-ю команду лаунчера из shell.ron (Super+1..9).
     Launch(usize),
+    /// Изменить размер окна с фокусом на шаг сетки (Super+Ctrl+стрелки).
+    ResizeWindow(i8, i8),
+    /// Toggle максимизации окна с фокусом (Super+M).
+    ToggleMaximize,
     /// Заблокировать экран (Super+L; PIN задаётся заранее через NOSI_NEWS_PIN).
     LockScreen,
 }
@@ -276,6 +280,12 @@ impl Bindings {
         }
         // экранная блокировка: Super+L (evdev KEY_L = 38)
         b.bind(m(false, false, false, true), Key::Char(38), Command::LockScreen);
+        // resize: Super+Ctrl+стрелки; maximize: Super+M (evdev KEY_M = 50)
+        b.bind(m(false, true, false, true), Key::Left, Command::ResizeWindow(-1, 0));
+        b.bind(m(false, true, false, true), Key::Right, Command::ResizeWindow(1, 0));
+        b.bind(m(false, true, false, true), Key::Up, Command::ResizeWindow(0, -1));
+        b.bind(m(false, true, false, true), Key::Down, Command::ResizeWindow(0, 1));
+        b.bind(m(false, false, false, true), Key::Char(50), Command::ToggleMaximize);
         b
     }
 

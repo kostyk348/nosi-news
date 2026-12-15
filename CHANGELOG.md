@@ -3,6 +3,34 @@
 Все заметные изменения N-OSI NeWS (композитор). Формат — по мотивам Keep a
 Changelog; версии — SemVer. Подробные заметки к релизам — [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
+## [0.9.0] — в работе
+
+### Добавлено
+- **Сессия при входе**: `--session` теперь настоящая сессия композитора — DRM/KMS
+  вывод на своём VT, Wayland-сокет в `XDG_RUNTIME_DIR`, Xwayland (DISPLAY=:0),
+  постоянный цикл (без 20-секундного демо-лимита), выход в гритер по `Super+Esc`.
+  `assets/wayland-sessions/nosinews.desktop` ставится в `/usr/share/wayland-sessions/`
+  — «N-OSI NeWS» появляется в GDM/LightDM/SDDM (README «Сессия при входе»).
+  Если DRM недоступен (CI, виртуалки) — headless-сессия: Wayland+Xwayland работают,
+  контрольные кадры в session-frame.png; SIGINT/SIGTERM завершают сессию graceful.
+  Автостарт и лаунчер наследуют WAYLAND_DISPLAY/DISPLAY — xterm открывается окном
+  композитора.
+- **Resize/maximize окон**: протокол дельт получил `FIELD_SIZE` (10 байт,
+  `[tag][id][FIELD_SIZE][w u16][h u16]`) — размер реплицируется по сети и входит
+  в хэш реплики. `Super+Ctrl+стрелки` — размер с шагом, `Super+M` — максимизация
+  на видимый мир и назад, край окна тянется мышью (у окон ≥96×48; мелкие
+  карточки целиком переносятся). Клиент получает `xdg_toplevel.configure(w, h)`
+  и перерисовывает буфер нужного размера; `xdg_toplevel.SetMaximized` уважается
+  (композитор развернёт ноду и вернёт configure).
+- Портал чужого приложения вписывается в rect ноды при переопределении размера
+  (буфер масштабируется зумом).
+
+### Изменено
+- `apply_keys` приняла resize/maximize-команды; `run_seat` — флаг wayland
+  (единый цикл сессии для `--seat`/`--session`).
+- +15 тестов (size-дельта и хэш, card_rect override, клавиатурный resize,
+  максимизация туда-обратно, edge-drag, биндинги). 166/166.
+
 ## [0.8.0] — в работе
 
 ### Добавлено

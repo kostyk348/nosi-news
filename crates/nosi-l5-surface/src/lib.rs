@@ -14,6 +14,8 @@ pub const BIND_NONE: u32 = u32::MAX;
 pub const DELTA_TAG: u8 = 1;
 pub const FIELD_POS: u8 = 1;
 pub const FIELD_TEXT: u8 = 2;
+/// Переопределение размера узла (окна): иначе размер выводится из текста.
+pub const FIELD_SIZE: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VmErr {
@@ -174,6 +176,10 @@ pub struct SceneGraph {
     pub y: Vec<i64>,
     pub binding: Vec<u32>,
     pub texts: Vec<String>,
+    /// Переопределение размера (0 = авто: карточка по тексту). Реплицируется
+    /// дельтой FIELD_SIZE — resize/maximize окна едут по сети как и позиция.
+    pub w: Vec<u16>,
+    pub h: Vec<u16>,
 }
 
 impl SceneGraph {
@@ -184,6 +190,8 @@ impl SceneGraph {
             y: Vec::new(),
             binding: Vec::new(),
             texts: Vec::new(),
+            w: Vec::new(),
+            h: Vec::new(),
         }
     }
 
@@ -193,6 +201,8 @@ impl SceneGraph {
         self.y.push(y);
         self.binding.push(BIND_NONE);
         self.texts.push(text.to_string());
+        self.w.push(0);
+        self.h.push(0);
         self.ids.len() - 1
     }
 
@@ -213,6 +223,8 @@ impl SceneGraph {
             self.y.swap_remove(i);
             self.texts.swap_remove(i);
             self.binding.swap_remove(i);
+            self.w.swap_remove(i);
+            self.h.swap_remove(i);
             true
         } else {
             false
@@ -240,6 +252,12 @@ impl SceneGraph {
             }
             for b in self.texts[i].as_bytes() {
                 mix(*b);
+            }
+            for b in self.w[i].to_be_bytes() {
+                mix(b);
+            }
+            for b in self.h[i].to_be_bytes() {
+                mix(b);
             }
         }
         h
@@ -277,6 +295,26 @@ impl SceneGraph {
         Some(d)
     }
 
+    /// Дельта размера: ровно 10 байт `[tag 1][id u32 4][FIELD_SIZE 1][w u16 2][h u16 2]`.
+    /// 0 в поле — «авто» (карточка по тексту).
+    pub fn set_size(&mut self, id: u32, w: u16, h: u16) -> Option<Vec<u8>> {
+        let i = self.index_of(id)?;
+        self.w[i] = w;
+        self.h[i] = h;
+        let mut d = Vec::with_capacity(10);
+        d.push(DELTA_TAG);
+        d.extend_from_slice(&id.to_be_bytes());
+        d.push(FIELD_SIZE);
+        d.extend_from_slice(&w.to_be_bytes());
+        d.extend_from_slice(&h.to_be_bytes());
+        Some(d)
+    }
+
+    /// Переопределение размера узла; (0, 0) — авто.
+    pub fn sizes(&self, idx: usize) -> (u16, u16) {
+        (self.w[idx], self.h[idx])
+    }
+
     /// Применение дельты на приёмнике — симметрично отправителю.
     pub fn apply_delta(&mut self, d: &[u8]) -> Result<(), &'static str> {
         if d.len() < 6 {
@@ -305,6 +343,14 @@ impl SceneGraph {
                 self.texts[i] = String::from_utf8(d[7..].to_vec()).map_err(|_| "текст не UTF-8")?;
                 Ok(())
             }
+            FIELD_SIZE => {
+                if d.len() != 10 {
+                    return Err("дельта размера не по схеме");
+                }
+                self.w[i] = u16::from_be_bytes(d[6..8].try_into().unwrap());
+                self.h[i] = u16::from_be_bytes(d[8..10].try_into().unwrap());
+                Ok(())
+            }
             _ => Err("неизвестное поле"),
         }
     }
@@ -318,6 +364,25 @@ impl Default for SceneGraph {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn size_delta_roundtrip_and_hash() {
+        let mut a = SceneGraph::new();
+        a.add(7, 10, 20, "окно");
+        let d = a.set_size(7, 800, 600).unwrap();
+        assert_eq!(d.len(), 10);
+        assert_eq!(d[5], FIELD_SIZE);
+        let mut b = SceneGraph::new();
+        b.add(7, 10, 20, "окно");
+        let h0 = b.state_hash();
+        b.apply_delta(&d).unwrap();
+        assert_eq!((b.w[0], b.h[0]), (800, 600));
+        assert_ne!(b.state_hash(), h0, "размер входит в хэш реплики");
+        assert!(b.apply_delta(&d[..8]).is_err(), "обрезанная дельта — ошибка");
+        let d2 = a.set_size(7, 0, 0).unwrap();
+        b.apply_delta(&d2).unwrap();
+        assert_eq!((b.w[0], b.h[0]), (0, 0), "0 = авто (карточка по тексту)");
+    }
     use super::*;
 
     #[test]

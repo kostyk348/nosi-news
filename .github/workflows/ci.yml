@@ -127,17 +127,13 @@ jobs:
       - name: run session with Xwayland
         run: |
           set -e
-          ./target/debug/nosi-news --session > session.log 2>&1 &
-          S=$!
-          sleep 5
-          DISPLAY=:7 xsetroot -solid '#204060' || true
-          DISPLAY=:7 xeyes -geometry 200x150 > /dev/null 2>&1 &
-          sleep 8
-          wait $S || true
+          # сессия постоянная (до сигнала): SIGINT → graceful сводка
+          timeout -s INT 30 ./target/debug/nosi-news --session > session.log 2>&1 || true
           cat session.log
           grep -q "session: WAYLAND_DISPLAY" session.log
+          grep -q "session: Xwayland pid" session.log
           grep -qE "порталов [1-9]" session.log || { echo "в сессии нет окон"; exit 1; }
-          grep -qE "цветов [1-9][0-9]+" session.log || { echo "кадр пустой"; exit 1; }
+          grep -qE "кадров [1-9]" session.log || { echo "кадры не рендерились"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -156,6 +156,11 @@ pub fn snap_to_grid(x: i64, y: i64, grid: i64) -> (i64, i64) {
 }
 
 pub fn card_rect(scene: &SceneGraph, idx: usize) -> (i64, i64, i64, i64) {
+    // размер узла переопределён дельтой FIELD_SIZE (resize/maximize WM) — он и правит
+    let (ow, oh) = scene.sizes(idx);
+    if ow > 0 && oh > 0 {
+        return (scene.x[idx], scene.y[idx], ow.max(64) as i64, oh.max(22) as i64);
+    }
     let label = &scene.texts[idx];
     let w = ((label.chars().count() as i64) * 6 + 18).max(64);
     (scene.x[idx], scene.y[idx], w, 22)
@@ -241,6 +246,19 @@ mod fit_tests {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn card_rect_honors_size_override() {
+        let mut scene = SceneGraph::new();
+        scene.add(1, 100, 200, "ТЕКСТ");
+        let (x, y, w, h) = card_rect(&scene, 0);
+        assert_eq!((x, y), (100, 200));
+        assert!(w > 0 && h > 0);
+        let d = scene.set_size(1, 800, 600).unwrap();
+        scene.apply_delta(&d).unwrap();
+        let (_, _, w2, h2) = card_rect(&scene, 0);
+        assert_eq!((w2, h2), (800, 600), "переопределение размера правит rect");
+    }
     use super::*;
 
     fn scene() -> SceneGraph {

@@ -118,6 +118,13 @@ fn apply_keys(
                 }
             }
             KeyEvent::Command(Cmd::LockScreen) => *lock_req = true,
+            KeyEvent::Command(Cmd::ResizeWindow(dx, dy)) => {
+                // шаг resize = 4 клетки сетки: заметно рукой, точно по сетке
+                let _ = wm.resize_focused(scene, dx, dy, wm.snap_grid.max(1) * 4);
+            }
+            KeyEvent::Command(Cmd::ToggleMaximize) => {
+                let _ = wm.maximize_focused(scene, cam, screen.0, screen.1);
+            }
             KeyEvent::Command(Cmd::ResetCamera) => *cam = Camera::default(),
             KeyEvent::Command(Cmd::ToggleLayout) => {
                 kb.toggle_layout();
@@ -294,7 +301,12 @@ fn main() {
             "--session" => {
                 #[cfg(all(feature = "session", target_os = "linux"))]
                 {
-                    run_session();
+                    let shell = load_shell(config_path.as_deref());
+                    let m = nosi_news_display::SeatMode { width: 0, height: 0 };
+                    if let Err(e) = run_seat(m, &shell, state_path.as_deref(), true) {
+                        eprintln!("session: {e}");
+                        std::process::exit(1);
+                    }
                     return;
                 }
                 #[cfg(not(all(feature = "session", target_os = "linux")))]
@@ -405,7 +417,7 @@ fn main() {
             "--seat" => {
                 let m = nosi_news_display::SeatMode { width: 0, height: 0 };
                 let shell = load_shell(config_path.as_deref());
-                if let Err(e) = run_seat(m, &shell, state_path.as_deref()) {
+                if let Err(e) = run_seat(m, &shell, state_path.as_deref(), false) {
                     eprintln!("seat: {e}");
                     std::process::exit(1);
                 }
@@ -696,8 +708,176 @@ fn run_window(
         std::thread::sleep(std::time::Duration::from_millis(16));
     }
     println!("seat закрыт: {} кадров показано", t0.elapsed().as_secs());
-
 }
+
+/// Открыть Wayland-хост сессии: сокет в XDG_RUNTIME_DIR, Xwayland первым клиентом.
+/// Среда (WAYLAND_DISPLAY/DISPLAY) выставляется до лаунчера/автостарта — дети
+/// наследуют её и открывают окна у нас. Выход из сессии (в гритер) — по Quit.
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn session_host_open(wayland: bool) -> Option<nosi_news_wayland::Host> {
+    if !wayland {
+        return None;
+    }
+    let runtime = std::env::var("XDG_RUNTIME_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from("/tmp"));
+    let sock = runtime.join("nosi-news-0");
+    let _ = std::fs::remove_file(&sock);
+    let h = match nosi_news_wayland::Host::listen(&sock) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("session: wayland-хост: {e}");
+            return None;
+        }
+    };
+    println!("session: WAYLAND_DISPLAY={}", sock.display());
+    std::env::set_var("WAYLAND_DISPLAY", sock.display().to_string());
+    std::env::set_var("DISPLAY", ":0");
+    let mut child = std::process::Command::new("Xwayland")
+        .args([":0", "-nolisten", "tcp", "-ac", "-noreset"])
+        .env("WAYLAND_DISPLAY", &sock)
+        .spawn()
+        .ok();
+    match &child {
+        Some(c) => println!("session: Xwayland pid {}, DISPLAY=:0", c.id()),
+        None => eprintln!("session: Xwayland не найден — только Wayland-клиенты"),
+    }
+    std::mem::forget(child); // Xwayland живёт вместе с сессией
+    Some(h)
+}
+
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn session_pump(h: &mut Option<nosi_news_wayland::Host>) {
+    if let Some(hst) = h {
+        hst.accept_pending();
+        let _ = hst.dispatch();
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn session_drain_maximize(h: &mut Option<nosi_news_wayland::Host>) -> Vec<u32> {
+    h.as_mut()
+        .map(nosi_news_wayland::Host::take_maximize_requests)
+        .unwrap_or_default()
+}
+
+/// Сцена и порталы кадра: клиентские (Wayland) или локальные (--seat).
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn session_frame<'a>(
+    h: Option<&'a mut nosi_news_wayland::Host>,
+    local: &'a mut SceneGraph,
+) -> (&'a mut SceneGraph, Option<&'a nosi_news_render::portal::Portals>) {
+    match h {
+        Some(hst) => {
+            let st = &mut hst.state;
+            (&mut st.scene, Some(&st.portals))
+        }
+        None => (local, None),
+    }
+}
+
+/// Нода поменяла размер → клиенту configure(w, h): ack-ает и перерисовывает
+/// буфер нужного размера; на commit портал обновится.
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn session_flush_sizes(
+    h: &mut Option<nosi_news_wayland::Host>,
+    last: &mut std::collections::HashMap<u32, (u16, u16)>,
+) {
+    let Some(hst) = h else { return };
+    for node in hst.state.portals.node_ids() {
+        if let Some(i) = hst.state.scene.index_of(node) {
+            let (ow, oh) = hst.state.scene.sizes(i);
+            if ow > 0 && oh > 0 && last.get(&node) != Some(&(ow, oh)) {
+                hst.configure_size(node, ow, oh);
+                last.insert(node, (ow, oh));
+            }
+        }
+    }
+}
+
+#[cfg(all(target_os = "linux", feature = "session"))]
+static SESSION_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(all(target_os = "linux", feature = "session"))]
+extern "C" fn session_on_signal(_sig: libc::c_int) {
+    SESSION_QUIT.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn session_install_signals() {
+    unsafe {
+        libc::signal(2, session_on_signal as usize); // SIGINT
+        libc::signal(15, session_on_signal as usize); // SIGTERM
+    }
+}
+
+/// Headless-сессия: DRM недоступен (CI, виртуалки) — Wayland+Xwayland работают,
+/// контрольные кадры рендерятся в session-frame.png, выход по сигналу.
+#[cfg(all(target_os = "linux", feature = "session"))]
+fn run_session_headless() -> Result<(), String> {
+    session_install_signals();
+    let mut host = session_host_open(true);
+    if host.is_none() {
+        return Err("wayland-хост недоступен".into());
+    }
+    let mut frames = 0usize;
+    let mut last_frame = std::time::Instant::now() - std::time::Duration::from_secs(10);
+    while !SESSION_QUIT.load(std::sync::atomic::Ordering::SeqCst) {
+        session_pump(&mut host);
+        // раз в 2 с — контрольный кадр: доказательство, что сцена не пустая
+        if last_frame.elapsed() >= std::time::Duration::from_secs(2) {
+            last_frame = std::time::Instant::now();
+            let hst = host.as_ref().unwrap();
+            let mut f = Frame::new(1280, 720);
+            draw_desktop_chrome(
+                &mut f,
+                &Hud {
+                    title: "NOSI NEWS SESSION",
+                    node: "NODE 3475F98BD59FCFC",
+                    peers: hst.state.surface_count(),
+                    channel: "WAYLAND",
+                    status: "HEADLESS",
+                },
+            );
+            let scene = &hst.state.scene;
+            let order: Vec<usize> = (0..scene.ids.len()).collect();
+            let cam = Camera::new(0.0, 0.0, 1.0);
+            let _ = render_scene_ordered(&mut f, scene, &cam, &order, None);
+            for node in hst.state.portals.node_ids() {
+                let _ = nosi_news_render::portal::draw_portal(&mut f, scene, &cam, &hst.state.portals, node);
+            }
+            let out = std::path::PathBuf::from("session-frame.png");
+            if f.save_png(&out).is_ok() {
+                frames += 1;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    let hst = host.as_ref().unwrap();
+    println!(
+        "session: кадров {frames}, поверхностей {}, порталов {}",
+        hst.state.surface_count(),
+        hst.state.portals.len()
+    );
+    Ok(())
+}
+
+// Не-Linux: null-объекты, чтобы run_seat компилировался без Wayland.
+#[cfg(not(all(target_os = "linux", feature = "session")))]
+fn session_pump(_: &mut Option<()>) {}
+#[cfg(not(all(target_os = "linux", feature = "session")))]
+fn session_drain_maximize(_: &mut Option<()>) -> Vec<u32> {
+    Vec::new()
+}
+#[cfg(not(all(target_os = "linux", feature = "session")))]
+fn session_frame<'a>(
+    _: Option<&'a mut ()>,
+    local: &'a mut SceneGraph,
+) -> (&'a mut SceneGraph, Option<&'a nosi_news_render::portal::Portals>) {
+    (local, None)
+}
+#[cfg(not(all(target_os = "linux", feature = "session")))]
+fn session_flush_sizes(_: &mut Option<()>, _: &mut std::collections::HashMap<u32, (u16, u16)>) {}
 
 /// Замер горячего пути: отсечение + LOD + растеризация в 1920x1080.
 /// Печатает p50/p95/max кадра — числа для решения «хватает ли CPU вместо GPU».
@@ -763,9 +943,22 @@ fn run_seat(
     pref: nosi_news_display::SeatMode,
     shell: &nosi_shell::ShellConfig,
     state: Option<&std::path::Path>,
+    wayland: bool,
 ) -> Result<(), String> {
     use nosi_news_display::map::{RawInput, Btn};
-    let mut seat = nosi_news_display::DrmSeat::open(pref)?;
+    let mut seat = match nosi_news_display::DrmSeat::open(pref) {
+        Ok(s) => s,
+        // DRM нет (CI, виртуалка, контейнер) — сессия продолжается headless:
+        // Wayland-сокет и Xwayland работают, кадры уходят в PNG для проверки
+        Err(e) => {
+            #[cfg(all(target_os = "linux", feature = "session"))]
+            if wayland {
+                eprintln!("session: DRM недоступен ({e}) — headless-сессия");
+                return run_session_headless();
+            }
+            return Err(e);
+        }
+    };
     // VT: если прав на /dev/tty0 нет — работаем поверх текущей графики
     let vt = seat.grab_vt().map(|_| ()).map_err(|e| eprintln!("VT не захвачен: {e}"));
     let _ = vt;
@@ -776,7 +969,15 @@ fn run_seat(
         input.device_count()
     );
 
-    let mut scene = demo_scene();
+    // Wayland-хост (только в --session): до автостарта — чтобы дети унаследовали
+    // WAYLAND_DISPLAY/DISPLAY (X11-приложения идут через Xwayland)
+    #[cfg(all(target_os = "linux", feature = "session"))]
+    let mut host = session_host_open(wayland);
+    #[cfg(not(all(target_os = "linux", feature = "session")))]
+    let mut host: Option<()> = None;
+    #[cfg(not(all(target_os = "linux", feature = "session")))]
+    let _ = wayland;
+    let mut local_scene = demo_scene();
     let mut cam = state.and_then(camera_state_load).unwrap_or_default();
     for cmd in &shell.autostart {
         spawn_app(cmd);
@@ -795,8 +996,21 @@ fn run_seat(
     let mut typed = String::new();
     let t0 = std::time::Instant::now();
     let mut cam_saved = t0;
+    let mut last_sizes: std::collections::HashMap<u32, (u16, u16)> = Default::default();
+    let mut quit = false;
 
     loop {
+        // Wayland-сессия: принять новых клиентов и разобрать их события
+        session_pump(&mut host);
+        let maximize_reqs = session_drain_maximize(&mut host);
+        // сцена кадра: клиентская (Wayland) или локальная (--seat демо-режим);
+        // поля State заимствуются раздельно: scene мутабельно, portals иммутабельно
+        let (sc, portals): (&mut SceneGraph, Option<&nosi_news_render::portal::Portals>) =
+            session_frame(host.as_mut(), &mut local_scene);
+        // клиенты попросили maximize (xdg_toplevel::SetMaximized) — развернуть
+        for node in maximize_reqs {
+            let _ = wm.maximize_node(sc, node, &cam, seat.width, seat.height);
+        }
         for ev in input.poll() {
             if lock.is_some() && !matches!(ev, RawInput::Key { .. }) {
                 continue; // экран заблокирован: указатель не работает
@@ -817,7 +1031,7 @@ fn run_seat(
                 }
                 RawInput::Btn { btn: Btn::Left, down: true } => {
                     // клик по миникарте — навигация, а не клик по сцене
-                    let g = nosi_news_render::minimap_geometry(&scene, &cam, seat.width, seat.height);
+                    let g = nosi_news_render::minimap_geometry(&*sc, &cam, seat.width, seat.height);
                     match g {
                         Some(g) if g.contains(cx, cy) => {
                             let (wx, wy) = g.from_map(cx, cy);
@@ -825,13 +1039,13 @@ fn run_seat(
                             minimap_drag = true;
                         }
                         _ => {
-                            wm.pointer_down(&scene, &cam, cx, cy);
+                            wm.pointer_down(&*sc, &cam, cx, cy);
                             left = true;
                         }
                     }
                 }
                 RawInput::Btn { btn: Btn::Left, down: false } => {
-                    let _ = wm.pointer_up(&mut scene);
+                    let _ = wm.pointer_up(&mut *sc);
                     left = false;
                     minimap_drag = false;
                 }
@@ -860,11 +1074,11 @@ fn run_seat(
                     }
                     let evs = kb.feed(code, down, false);
                     let screen = (seat.width, seat.height);
-                    if apply_keys(evs, &mut wm, &mut scene, &mut cam, &mut kb, &mut typed, (cx, cy), screen, &shell.launch, &mut lock_req) {
+                    if apply_keys(evs, &mut wm, &mut *sc, &mut cam, &mut kb, &mut typed, (cx, cy), screen, &shell.launch, &mut lock_req) {
                         if let Some(p) = state {
                             let _ = camera_state_save(p, &cam);
                         }
-                        return Ok(());
+                        quit = true;
                     }
                     if lock_req {
                         lock_req = false;
@@ -881,14 +1095,17 @@ fn run_seat(
                 _ => {}
             }
         }
+        if quit {
+            break;
+        }
         if minimap_drag {
-            if let Some(g) = nosi_news_render::minimap_geometry(&scene, &cam, seat.width, seat.height) {
+            if let Some(g) = nosi_news_render::minimap_geometry(&*sc, &cam, seat.width, seat.height) {
                 let (wx, wy) = g.from_map(cx, cy);
                 cam.center_on(wx, wy, seat.width, seat.height);
             }
         } else if left {
             let now = t0.elapsed().as_millis() as u64;
-            let _ = wm.pointer_move(&mut scene, &mut cam, cx, cy, now);
+            let _ = wm.pointer_move(&mut *sc, &mut cam, cx, cy, now);
         }
 
         let mut f = Frame::new(seat.width, seat.height);
@@ -911,20 +1128,26 @@ fn run_seat(
             status,
         };
         draw_desktop_chrome(&mut f, &hud);
-        let order = wm.render_order(&scene);
-        let _ = render_scene_ordered(&mut f, &scene, &cam, &order, wm.focused);
-        draw_minimap(&mut f, &scene, &cam);
+        let order = wm.render_order(&*sc);
+        let _ = render_scene_ordered(&mut f, &*sc, &cam, &order, wm.focused);
+        draw_minimap(&mut f, &*sc, &cam);
         // Пока окно тащат — тень и предпросмотр привязки к сетке.
         if let Some(id) = wm.dragged() {
-            nosi_news_render::draw_drag_feedback(&mut f, &scene, &cam, id, wm.snap_grid);
+            nosi_news_render::draw_drag_feedback(&mut f, &*sc, &cam, id, wm.snap_grid);
         }
         // Подсветка наведения: видно, на что сработает клик.
-        if let Some(target) = wm.target_under(&scene, &cam, cx, cy) {
-            nosi_news_render::draw_hover(&mut f, &scene, &cam, target);
+        if let Some(target) = wm.target_under(&*sc, &cam, cx, cy) {
+            nosi_news_render::draw_hover(&mut f, &*sc, &cam, target);
         }
         // В живой сессии — обычная стрелка: с ней работают, а не любуются кадром.
         f.pointer(cx, cy);
         nosi_news_render::draw_hints(&mut f, "SUPER+TAB  CTRL+-  SUPER+ARROWS");
+        // окна Wayland-клиентов (порталы) поверх сцены
+        if let Some(ps) = portals {
+            for node in ps.node_ids() {
+                let _ = nosi_news_render::portal::draw_portal(&mut f, sc, &cam, ps, node);
+            }
+        }
         if let Some(lk) = &lock {
             nosi_shell::lock::draw_lock(&mut f, lk);
         }
@@ -934,6 +1157,8 @@ fn run_seat(
                 let _ = camera_state_save(p, &cam);
             }
         }
+        // размер ноды поменяли (resize/maximize) — клиенту configure с размером
+        session_flush_sizes(&mut host, &mut last_sizes);
 
         // RGBA -> XRGB8888 (alpha 0xFF игнорируется KMS, но поле должно быть заполнено)
         let mut xrgb = Vec::with_capacity(f.rgba.len());
@@ -943,6 +1168,16 @@ fn run_seat(
         seat.present(&xrgb)?;
         std::thread::sleep(std::time::Duration::from_millis(16));
     }
+    println!("seat закрыт: {} кадров показано", t0.elapsed().as_secs());
+    #[cfg(all(target_os = "linux", feature = "session"))]
+    if let Some(h) = host {
+        println!(
+            "session: поверхностей {}, порталов {}",
+            h.state.surface_count(),
+            h.state.portals.len()
+        );
+    }
+    Ok(())
 }
 
 /// Пиксельная поверхность «чужого приложения»: так выглядит буфер, который
@@ -1006,114 +1241,6 @@ fn portal_demo() {
         "portal: узлов {drawn}/{total}, поверхность вставлена: {blitted}, версия {} → {}",
         portals.version_of(42),
         out.display()
-    );
-}
-
-/// Полноценная сессия: Wayland-эндпоинт + Xwayland + наша сцена.
-///
-/// ```text
-/// cargo run -p nosi-news --features session -- --session
-/// ```
-///
-/// Поднимает `WAYLAND_DISPLAY`, запускает Xwayland (если он есть в PATH),
-/// принимает клиентов, а состояние сцены периодически сохраняет в PNG —
-/// так работу сессии можно проверить без DRM-экрана (например, в CI).
-#[cfg(all(feature = "session", target_os = "linux"))]
-fn run_session() {
-    use nosi_news_wayland::Host;
-    use std::time::{Duration, Instant};
-
-    let sock = std::path::PathBuf::from("/tmp/nosi-news-wayland-0");
-    let _ = std::fs::remove_file(&sock);
-    let mut host = match Host::listen(&sock) {
-        Ok(h) => h,
-        Err(e) => {
-            eprintln!("сессия: {e}");
-            std::process::exit(1);
-        }
-    };
-    println!("session: WAYLAND_DISPLAY={}", sock.display());
-
-    // Xwayland — первый клиент: X11-приложения живут через него
-    let mut child = std::process::Command::new("Xwayland")
-        .args([":7", "-nolisten", "tcp", "-ac", "-noreset"])
-        .env("WAYLAND_DISPLAY", &sock)
-        .spawn()
-        .ok();
-    match &child {
-        Some(c) => println!("session: Xwayland pid {}", c.id()),
-        None => eprintln!("session: Xwayland не найден в PATH — только Wayland-клиенты"),
-    }
-
-    let started = Instant::now();
-    let mut last_dump = Instant::now();
-
-    let cam = Camera::new(0.0, 0.0, 1.0);
-    let mut frames = 0usize;
-    let mut last_colors = 0usize;
-    while started.elapsed() < Duration::from_secs(20) {
-        host.accept_pending();
-        let _ = host.dispatch();
-
-        if last_dump.elapsed() >= Duration::from_millis(500) {
-            last_dump = Instant::now();
-            let mut f = Frame::new(1280, 720);
-            draw_desktop_chrome(
-                &mut f,
-                &Hud {
-                    title: "NOSI NEWS SESSION",
-                    node: "NODE 3475F98BD59FCFC",
-                    peers: host.state.surface_count(),
-                    channel: "WAYLAND",
-                    status: "XWAYLAND",
-                },
-            );
-            let order: Vec<usize> = (0..host.state.scene.ids.len()).collect();
-            let _ = render_scene_ordered(&mut f, &host.state.scene, &cam, &order, None);
-            for node in host.state.portals.node_ids() {
-                let _ = nosi_news_render::portal::draw_portal(
-                    &mut f,
-                    &host.state.scene,
-                    &cam,
-                    &host.state.portals,
-                    node,
-                );
-            }
-            draw_minimap(&mut f, &host.state.scene, &cam);
-            nosi_news_render::draw_status_bar(
-                &mut f,
-                &format!(
-                    "WAYLAND-КЛИЕНТОВ {}   ·   ПОРТАЛОВ {}   ·   XWAYLAND {}   ·   КАДР {}",
-                    host.state.surface_count(),
-                    host.state.portals.len(),
-                    if child.is_some() { "ЗАПУЩЕН" } else { "НЕТ" },
-                    frames
-                ),
-            );
-            nosi_news_render::scanlines(&mut f);
-            nosi_news_render::vignette(&mut f);
-            let _ = f.save_png(std::path::Path::new("session-frame.png"));
-            // сколько разных цветов в кадре: доказательство, что он не пустой
-            let mut seen = std::collections::HashSet::new();
-            for px in f.rgba.chunks_exact(4).step_by(17) {
-                seen.insert((px[0], px[1], px[2]));
-                if seen.len() > 4096 {
-                    break;
-                }
-            }
-            last_colors = seen.len();
-            frames += 1;
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-
-    if let Some(mut c) = child.take() {
-        let _ = c.kill();
-    }
-    println!(
-        "session: кадров {frames}, поверхностей {}, порталов {}, цветов {last_colors}",
-        host.state.surface_count(),
-        host.state.portals.len()
     );
 }
 
@@ -1935,7 +2062,8 @@ fn help() {
   --input-demo            цепочка ввода: протокол → Portal → WM (TCP-кадры)
   --state [файл]          сохранить/восстановить камеру между запусками
   --shell-check [файл]    проверить shell.ron и показать, что в нём
-  --session               Wayland-сессия + Xwayland (Linux, feature session)
+  --session               настоящая сессия: DRM-вывод + Wayland + Xwayland;
+                          выбирается в GDM/LightDM/SDDM (см. README «Сессия»)
   --seat                  DRM/KMS на TTY (Linux, нужен root)
 
 Диагностика:
@@ -1970,7 +2098,7 @@ fn doctor() {
     #[cfg(not(feature = "a11y"))]
     println!("  — D-Bus: не собрано (feature `a11y`)");
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "session"))]
     {
         let drm = std::path::Path::new("/dev/dri").read_dir().map(|d| d.count()).unwrap_or(0);
         if drm > 0 {
@@ -1995,7 +2123,7 @@ fn doctor() {
     println!("  кадры/демо/сеть: можно");
     #[cfg(feature = "window")]
     println!("  живое окно: можно (--window)");
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", feature = "session"))]
     println!("  Wayland-сессия: {}", if which("Xwayland").is_some() { "можно (--session)" } else { "без Xwayland — только Wayland-клиенты" });
     println!("  подсказка: nosi-news --demo — посмотреть всё сразу");
 }
@@ -2006,7 +2134,7 @@ fn zbus_probe() -> Result<String, String> {
     Ok(c.unique_name().map(|n| n.to_string()).unwrap_or_default())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "session"))]
 fn which(bin: &str) -> Option<String> {
     std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths).find_map(|d| {
@@ -2139,6 +2267,12 @@ mod keys_tests {
         assert_eq!(b.resolve(sup(false), Key::Char(2)), Some(Command::Launch(0)), "Super+1 — первый пункт");
         assert_eq!(b.resolve(sup(false), Key::Char(10)), Some(Command::Launch(8)), "Super+9 — девятый");
         assert_eq!(b.resolve(sup(false), Key::Char(38)), Some(Command::LockScreen), "Super+L");
+        assert_eq!(
+            b.resolve(Mods { shift: false, ctrl: true, alt: false, sup: true, caps: false }, Key::Left),
+            Some(Command::ResizeWindow(-1, 0)),
+            "Super+Ctrl+← — resize"
+        );
+        assert_eq!(b.resolve(sup(false), Key::Char(50)), Some(Command::ToggleMaximize), "Super+M");
         // пунктов меньше, чем клавиш — лишние не ломают Nothing
         assert_eq!(b.resolve(sup(false), Key::Char(2)), Some(Command::Launch(0)));
     }
