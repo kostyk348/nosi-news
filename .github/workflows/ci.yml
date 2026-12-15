@@ -128,7 +128,7 @@ jobs:
         run: |
           set -e
           # сессия постоянная (до сигнала): SIGINT → graceful сводка
-          timeout -s INT 30 ./target/debug/nosi-news --session > session.log 2>&1 || true
+          NOSI_NEWS_HEADLESS=1 timeout -s INT 30 ./target/debug/nosi-news --session > session.log 2>&1 || true
           cat session.log
           grep -q "session: WAYLAND_DISPLAY" session.log
           grep -q "session: Xwayland pid" session.log

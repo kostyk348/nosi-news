@@ -100,7 +100,7 @@ pub mod map {
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{DrmSeat, InputHub, SeatMode};
+pub use linux::{seat_probe, DrmSeat, InputHub, SeatMode};
 
 #[cfg(not(target_os = "linux"))]
 mod stub;

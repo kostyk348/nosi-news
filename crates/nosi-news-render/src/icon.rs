@@ -84,8 +84,8 @@ pub fn draw(f: &mut Frame, x: i32, y: i32, size: i32) {
             }
             let i = ((py as u32 * f.w + px as u32) * 4) as usize;
             let src = [r, g, b];
-            for c in 0..3 {
-                f.rgba[i + c] = (src[c] as f32 * a + f.rgba[i + c] as f32 * (1.0 - a)) as u8;
+            for (c, &sc) in src.iter().enumerate() {
+                f.rgba[i + c] = (sc as f32 * a + f.rgba[i + c] as f32 * (1.0 - a)) as u8;
             }
         }
     }

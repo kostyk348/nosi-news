@@ -953,6 +953,14 @@ fn run_seat(
         Err(e) => {
             #[cfg(all(target_os = "linux", feature = "session"))]
             if wayland {
+                // Если DRM-устройства в системе ЕСТЬ, а открыть не удалось — это
+                // не стенд без экрана, а сломанный seat. Молча уходить в headless
+                // нельзя: SDDM стартует сессию на живом VT, пользователь видит
+                // чёрный экран и думает, что компьютер умер. Честно падаем.
+                let has_drm = std::fs::read_dir("/dev/dri").map(|mut d| d.next().is_some()).unwrap_or(false);
+                if has_drm && std::env::var_os("NOSI_NEWS_HEADLESS").is_none() {
+                    return Err(format!("DRM-устройство есть, но seat не открылся: {e}"));
+                }
                 eprintln!("session: DRM недоступен ({e}) — headless-сессия");
                 return run_session_headless();
             }
@@ -2103,6 +2111,10 @@ fn doctor() {
         let drm = std::path::Path::new("/dev/dri").read_dir().map(|d| d.count()).unwrap_or(0);
         if drm > 0 {
             println!("  ✓ DRM: /dev/dri ({drm} узла) — можно пробовать --seat");
+            match nosi_news_display::seat_probe() {
+                Ok(s) => println!("  ✓ seat: {s}"),
+                Err(e) => println!("  ! seat: {e}"),
+            }
         } else {
             println!("  ! DRM: /dev/dri пуст — --seat недоступен");
         }

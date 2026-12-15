@@ -12,7 +12,6 @@ use drm::Device;
 
 use crate::map::{RawInput, Btn};
 
-const CARD: &str = "/dev/dri/card0";
 const TTY: &str = "/dev/tty0";
 
 /// Режим вывода.
@@ -58,29 +57,75 @@ fn err<E: std::fmt::Display>(what: &str, e: E) -> String {
     format!("{what}: {e}")
 }
 
-impl DrmSeat {
-    /// Открыть карту, выбрать режим (первый предпочтительный у первого
-    /// подключённого коннектора), создать два буфера и вывести первый кадр.
-    pub fn open(pref: SeatMode) -> Result<Self, String> {
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(CARD)
-            .map_err(|e| format!("{CARD}: {e} (нужен seatd/logind или root)"))?;
-        let card = Card(file);
-        card.set_client_capability(drm::ClientCapability::UniversalPlanes, true)
-            .map_err(|e| err("set_client_capability", e))?;
+/// Краткий отчёт для `--doctor`: какую карту, коннектор, режим и CRTC выбрал бы
+/// seat. Ничего не меняет на экране — только открывает узел и читает ресурсы.
+pub fn seat_probe() -> Result<String, String> {
+    let (_card, con, crtc, mode, node) = find_card(SeatMode { width: 0, height: 0 })?;
+    Ok(format!(
+        "card={node} connector={:?} mode={}x{}@{} crtc={:?}",
+        con.handle(),
+        mode.size().0,
+        mode.size().1,
+        mode.vrefresh(),
+        crtc
+    ))
+}
 
-        let res = card.resource_handles().map_err(|e| err("resource_handles", e))?;
-        let con = res
+/// Имя узла DRM-карты: `card0`, `card1`, … (не `renderD128`, не `controlD64`).
+fn is_card_node(name: &str) -> bool {
+    name.strip_prefix("card").map(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).unwrap_or(false)
+}
+
+
+/// Найти пригодную DRM-карту и её выход: подключённый коннектор, режим и CRTC.
+///
+/// Узел не всегда `card0`: на ноутбуках с AMD (Phoenix1) карта бывает `card1`,
+/// и жёсткий `card0` давал `No such file or directory` — а `--session` в ответ
+/// молча уходил в headless без картинки на экране. Поэтому перебираем все
+/// `/dev/dri/card*` и берём первую, у которой есть подключённый коннектор.
+fn find_card(pref: SeatMode) -> Result<(Card, connector::Info, crtc::Handle, drm::control::Mode, String), String> {
+    let dir = std::fs::read_dir("/dev/dri").map_err(|e| format!("/dev/dri: {e}"))?;
+    let mut cards: Vec<std::path::PathBuf> = dir
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().map(|n| is_card_node(&n.to_string_lossy())).unwrap_or(false))
+        .collect();
+    cards.sort();
+    let mut last = "нет /dev/dri/card*".to_string();
+    for path in cards {
+        let shown = path.display().to_string();
+        let file = match OpenOptions::new().read(true).write(true).open(&path) {
+            Ok(f) => f,
+            Err(e) => {
+                last = format!("{shown}: {e}");
+                continue;
+            }
+        };
+        let card = Card(file);
+        if let Err(e) = card.set_client_capability(drm::ClientCapability::UniversalPlanes, true) {
+            last = format!("{shown}: {}", err("set_client_capability", e));
+            continue;
+        }
+        let res = match card.resource_handles() {
+            Ok(r) => r,
+            Err(e) => {
+                last = format!("{shown}: {}", err("resource_handles", e));
+                continue;
+            }
+        };
+        let found = res
             .connectors()
             .iter()
             .filter_map(|c| card.get_connector(*c, false).ok())
-            .find(|c| c.state() == connector::State::Connected)
-            .ok_or_else(|| "нет подключённого коннектора".to_string())?;
+            .find(|c| c.state() == connector::State::Connected);
+        let Some(con) = found else {
+            last = format!("{shown}: нет подключённого коннектора");
+            continue;
+        };
         let modes = con.modes();
         if modes.is_empty() {
-            return Err("у коннектора нет режимов".into());
+            last = format!("{shown}: у коннектора нет режимов");
+            continue;
         }
         // предпочитаем запрошенный размер, иначе первый режим
         let mode = modes
@@ -88,8 +133,25 @@ impl DrmSeat {
             .find(|m| m.size() == (pref.width as u16, pref.height as u16))
             .copied()
             .unwrap_or(modes[0]);
+        // CRTC: предпочитаем тот, что привязан к энкодеру коннектора, иначе первый
+        let crtc = con
+            .encoders()
+            .iter()
+            .filter_map(|e| card.get_encoder(*e).ok())
+            .find_map(|enc| enc.crtc())
+            .or_else(|| res.crtcs().first().copied())
+            .ok_or_else(|| format!("{shown}: нет CRTC"))?;
+        return Ok((card, con, crtc, mode, shown));
+    }
+    Err(format!("нет пригодной DRM-карты: {last}"))
+}
+
+impl DrmSeat {
+    /// Открыть карту, выбрать режим (первый предпочтительный у первого
+    /// подключённого коннектора), создать два буфера и вывести первый кадр.
+    pub fn open(pref: SeatMode) -> Result<Self, String> {
+        let (card, con, crtc_handle, mode, _node) = find_card(pref)?;
         let (w, h) = mode.size();
-        let crtc_handle = res.crtcs().first().copied().ok_or("нет CRTC")?;
 
         let db0 = card
             .create_dumb_buffer((w as u32, h as u32), DrmFourcc::Xrgb8888, 32)
@@ -139,11 +201,32 @@ impl DrmSeat {
     /// не затирает кадр. Возвращает ошибку, если нет прав на /dev/tty0 —
     /// в этом случае работаем без VT (например, из уже графической сессии).
     pub fn grab_vt(&mut self) -> Result<(), String> {
-        let tty = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(TTY)
-            .map_err(|e| format!("{TTY}: {e}"))?;
+        // `/dev/tty0` — текущая активная VT (только root). В сессии, которую
+        // поднял display manager, logind отдаёт пользователю его собственную
+        // VT (`/dev/ttyN`), а номер лежит в XDG_VTNR. Поэтому сначала пробуем
+        // tty0, затем свою VT — иначе на обычном пользователе KD_GRAPHICS
+        // никогда не ставится.
+        let mut candidates = vec![TTY.to_string()];
+        if let Ok(v) = std::env::var("XDG_VTNR") {
+            if !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()) {
+                candidates.push(format!("/dev/tty{v}"));
+            }
+        }
+        let mut tty_file = None;
+        let mut last_err = String::new();
+        for cand in &candidates {
+            match OpenOptions::new().read(true).write(true).open(cand) {
+                Ok(f) => {
+                    tty_file = Some(f);
+                    break;
+                }
+                Err(e) => last_err = format!("{cand}: {e}"),
+            }
+        }
+        let tty = match tty_file {
+            Some(f) => f,
+            None => return Err(last_err),
+        };
         let fd = tty.as_raw_fd();
         let mut kd: libc::c_int = 0;
         // KDGKBMODE = 0x4B44, KDSKBMODE = 0x4B45, K_OFF = 0x04, K_XLATE = 0x01
@@ -328,5 +411,21 @@ impl crate::seat::SeatBackend for DrmSeat {
 
     fn poll(&mut self) -> Vec<RawInput> {
         Vec::new() // ввод в Linux-сессии собирает InputHub (evdev)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_card_node;
+
+    #[test]
+    fn card_node_filter_matches_only_primary_nodes() {
+        assert!(is_card_node("card0"));
+        assert!(is_card_node("card1"));
+        assert!(is_card_node("card12"));
+        assert!(!is_card_node("renderD128"));
+        assert!(!is_card_node("card"));
+        assert!(!is_card_node("cardX"));
+        assert!(!is_card_node("controlD64"));
     }
 }

@@ -95,8 +95,8 @@ pub fn composite(frame: &mut crate::Frame, planes: &[Plane]) -> usize {
                 if a == 255 {
                     frame.rgba[di..di + 4].copy_from_slice(src);
                 } else {
-                    for c in 0..3 {
-                        let s = src[c] as u32;
+                    for (c, &sc) in src.iter().take(3).enumerate() {
+                        let s = sc as u32;
                         let d = frame.rgba[di + c] as u32;
                         frame.rgba[di + c] = ((s * a + d * (255 - a)) / 255) as u8;
                     }
