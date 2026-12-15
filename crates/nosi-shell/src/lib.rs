@@ -144,6 +144,9 @@ pub struct NotifCfg {
     pub width: i32,
 }
 
+/// Пункт лаунчера: (подпись, команда запуска).
+pub type LaunchItem = (String, String);
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ShellConfig {
     pub font_set: String,
@@ -152,6 +155,12 @@ pub struct ShellConfig {
     #[serde(default)]
     pub dock: Option<Dock>,
     pub notifications: NotifCfg,
+    /// Лаунчер: Super+1..9 запускает команду по номеру. Пусто — клавиши свободны.
+    #[serde(default)]
+    pub launch: Vec<LaunchItem>,
+    /// Команды автозапуска при старте живой сессии (--window/--seat/--session).
+    #[serde(default)]
+    pub autostart: Vec<String>,
 }
 
 impl ShellConfig {
