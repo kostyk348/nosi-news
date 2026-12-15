@@ -149,7 +149,7 @@ fn xdg_toplevel_gets_configure_ack_and_pixels() {
         while Instant::now() < deadline {
             let _ = host.dispatch();
             std::thread::sleep(Duration::from_millis(1));
-            if host.state.portals.len() > 0 {
+            if !host.state.portals.is_empty() {
                 std::thread::sleep(Duration::from_millis(50));
                 break;
             }

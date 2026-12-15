@@ -49,7 +49,7 @@ fn main() {
                 }
             }
         }
-        if host.state.portals.len() > 0 && last_save.elapsed() >= Duration::from_millis(500) {
+        if !host.state.portals.is_empty() && last_save.elapsed() >= Duration::from_millis(500) {
             last_save = Instant::now();
             if let Some(node) = host.state.portals.node_ids().first().copied() {
                 if let Some(surf) = host.state.portals.get(node) {
