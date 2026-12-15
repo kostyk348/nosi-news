@@ -124,7 +124,7 @@ cargo run -p nosi-news -- --seat                         # DRM/KMS session (docs
 |---|---|
 | `--hero`, `--duo`, `--shell-demo`, `--view-demo` | build a frame or demo and save a PNG |
 | `--window` | live desktop in a window (minifb): pan, zoom, drag |
-| `--session` | Wayland endpoint + Xwayland + scene in one command |
+| `--session` | Full login session: DRM output + Wayland socket + Xwayland; selectable in GDM/LightDM/SDDM via `assets/wayland-sessions/nosinews.desktop` (see RU README «Сессия при входе») |
 | `--serve-scene`, `--view` | serve and receive the world over UDP |
 | `--seat` | real DRM/KMS output (Linux, needs a TTY) |
 | `--input-demo` | show the input chain: a WM action → protocol message → TCP → portal state |
