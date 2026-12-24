@@ -14,5 +14,5 @@ window = ["dep:minifb"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
 drm = "0.11"
-evdev = "0.12"
+evdev = "0.13"
 libc = "0.2"
