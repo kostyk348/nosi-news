@@ -18,7 +18,7 @@ nosi-news-gpu = { path = "../nosi-news-gpu", features = ["egl"], optional = true
 zbus = { version = "5", features = ["blocking-api"], optional = true }
 nosi-shell = { path = "../nosi-shell" }
 nosi-news-wayland = { path = "../nosi-news-wayland", optional = true }
-minifb = { version = "0.25", optional = true }
+minifb = { version = "0.29", optional = true }
 
 [features]
 # Доступность: публикация дерева на шине D-Bus (org.a11y.atspi.Accessible).
