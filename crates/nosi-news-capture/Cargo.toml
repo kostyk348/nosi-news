@@ -2,7 +2,7 @@
 name = "nosi-news-capture"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "Захват окон ОС как Portal-пикселей: Windows (GDI). Заглушка на прочих ОС"
 
 [target.'cfg(target_os = "windows")'.dependencies]

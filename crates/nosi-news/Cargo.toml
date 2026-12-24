@@ -2,7 +2,7 @@
 name = "nosi-news"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "NeWS desktop demo binary: renders the N-OSI infinite canvas to PNG"
 
 [dependencies]

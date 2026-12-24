@@ -2,7 +2,7 @@
 name = "nosi-shell"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "Настраиваемый шелл NeWS: конфиг (RON), тема, панель, виджеты, уведомления, звук"
 
 [dependencies]

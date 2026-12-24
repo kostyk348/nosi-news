@@ -2,7 +2,7 @@
 name = "nosi-news-gpu"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "EGL-путь NeWS: контекст, текстура плоскости, чтение обратно (feature `egl`)"
 
 [dependencies]

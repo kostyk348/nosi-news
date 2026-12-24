@@ -2,7 +2,7 @@
 name = "nosi-news-proto"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "Клиентский протокол L5: приложение <-> композитор (окна, ввод, права на узлы)"
 
 [dependencies]

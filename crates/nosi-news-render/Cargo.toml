@@ -2,7 +2,7 @@
 name = "nosi-news-render"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "NeWS software renderer: camera-aware scene drawing, semantic LOD, HUD, minimap, PNG"
 
 [dependencies]

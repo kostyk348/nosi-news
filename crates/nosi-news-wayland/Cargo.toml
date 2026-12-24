@@ -2,7 +2,7 @@
 name = "nosi-news-wayland"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 description = "Wayland-эндпоинт NeWS: wl_compositor/wl_shm -> Portal-узлы; мост для Xwayland (Linux)"
 
 [dependencies]
