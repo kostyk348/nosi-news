@@ -8,7 +8,7 @@
 Один бесконечный `i64`-мир · окна как дельты 22 байта · чужие приложения внутри · шелл из конфига.
 
 [![CI](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml)
-[![License: MITPA-1.1](https://img.shields.io/badge/license-MITPA--1.1-red.svg)](LICENSE)
+[![License: MITPA-1.2](https://img.shields.io/badge/license-MITPA--1.2-red.svg)](LICENSE)
 [![rust](https://img.shields.io/badge/rust-2021-CE422B.svg)](https://www.rust-lang.org/)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f81f7.svg)](#совместимость)
 [![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#совместимость)
@@ -270,7 +270,7 @@ dock: Some(( height: 44, items: [ "ТЕРМИНАЛ", "СХЕМЫ", "ТЕЛЕМ�
 
 ## Лицензия
 
-MITPA-1.1 (source-available, не OSI open source) — см. [`LICENSE`](LICENSE).
+MITPA-1.2 (source-available, не OSI open source) — см. [`LICENSE`](LICENSE).
 Бесплатно для физических лиц, некоммерческих академических организаций, ИИ-сервисов
 (для работы их сервисов) и агентов этих пользователей; коммерческие организации и
 Anthropic, PBC — нет.

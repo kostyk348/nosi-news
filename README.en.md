@@ -8,7 +8,7 @@
 One infinite `i64` world · windows as 22-byte deltas · foreign apps inside · shell from a config file.
 
 [![CI](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml)
-[![License: MITPA-1.1](https://img.shields.io/badge/license-MITPA--1.1-red.svg)](LICENSE)
+[![License: MITPA-1.2](https://img.shields.io/badge/license-MITPA--1.2-red.svg)](LICENSE)
 [![rust](https://img.shields.io/badge/rust-2021-CE422B.svg)](https://www.rust-lang.org/)
 [![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f81f7.svg)](#compatibility)
 [![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#compatibility)
@@ -232,7 +232,7 @@ for status. Rule: 60/30/10 areas and at most three chromatic colours per screen.
 
 ## License
 
-MITPA-1.1 (source-available, not OSI open source) — see [`LICENSE`](LICENSE).
+MITPA-1.2 (source-available, not OSI open source) — see [`LICENSE`](LICENSE).
 Free for natural persons, non-commercial academic institutions, AI service providers
 (for their services) and their agents; commercial organizations and Anthropic, PBC
 are not permitted.
