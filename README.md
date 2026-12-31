@@ -3,6 +3,8 @@
 
 <img src="docs/icon.png" width="110" alt="N-OSI NeWS"/>
 
+<p align="center"><img src="docs/banner.svg" alt="nosi-news" width="100%"></p>
+
 
 # N-OSI // NEWS
 
