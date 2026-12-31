@@ -1,6 +1,7 @@
+<p align="center"><img src="docs/icon.svg" width="88" height="88" alt="nosi-news icon"></p>
+
 <div align="center">
 
-<img src="docs/icon.png" width="120" alt="N-OSI NeWS"/>
 
 # N-OSI // NEWS
 
@@ -8,13 +9,11 @@
 Один бесконечный `i64`-мир · окна как дельты 22 байта · чужие приложения внутри · шелл из конфига.
 
 [![CI](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml)
-[![License: MITPA-1.3](https://img.shields.io/badge/license-MITPA--1.3-red.svg)](LICENSE)
-[![rust](https://img.shields.io/badge/rust-2021-CE422B.svg)](https://www.rust-lang.org/)
-[![platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f81f7.svg)](#совместимость)
-[![wayland](https://img.shields.io/badge/Wayland-compositor-ffb454.svg)](#совместимость)
-[![x11](https://img.shields.io/badge/X11-Xwayland-A42121.svg)](#совместимость)
-[![tests](https://img.shields.io/badge/tests-148%20passing-3fa66a.svg)](#быстрый-старт)
-[![release](https://img.shields.io/badge/release-v0.7.1-bb7125.svg)](https://github.com/kostyk348/nosi-news/releases/latest)
+[![License: MITPA-1.3](docs/badge-license.svg)](LICENSE)
+[![rust](docs/badge-rust.svg)](https://www.rust-lang.org/)
+[![platform](docs/badge-stack.svg)](#совместимость)
+[![tests](docs/badge-tests.svg)](#быстрый-старт)
+[![release](docs/badge-version.svg)](https://github.com/kostyk348/nosi-news/releases/latest)
 
 [Сайт](https://kostyk348.github.io/nosi-news/) · [Русский](README.md) · [English](README.en.md)
 
