@@ -1,6 +1,7 @@
-<p align="center"><img src="docs/icon.svg" width="88" height="88" alt="nosi-news icon"></p>
 
 <div align="center">
+
+<img src="docs/icon.png" width="110" alt="N-OSI NeWS"/>
 
 
 # N-OSI // NEWS
