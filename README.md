@@ -11,7 +11,7 @@
 **Сетевой десктоп-сервер и композитор вместо X11/Wayland.**<br/>
 Один бесконечный `i64`-мир · окна как дельты 22 байта · чужие приложения внутри · шелл из конфига.
 
-[![CI](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml)
+[![CI](docs/badge-ci.svg)](https://github.com/kostyk348/nosi-news/actions/workflows/ci.yml)
 [![License: MITPA-1.3](docs/badge-license.svg)](LICENSE)
 [![rust](docs/badge-rust.svg)](https://www.rust-lang.org/)
 [![platform](docs/badge-stack.svg)](#совместимость)
